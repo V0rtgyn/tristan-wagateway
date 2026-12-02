@@ -6,7 +6,7 @@ import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import rateLimit from 'express-rate-limit';
 import { db } from './db.js';
-import { deviceTokenAuth, requireAuth } from './auth.js';
+import { deviceTokenAuth, requireAdmin, requireAuth } from './auth.js';
 import { httpError } from './utils.js';
 import { restoreSessions, shutdownSessions } from './devices.js';
 import { startScheduler, stopScheduler } from './scheduler.js';
@@ -18,6 +18,7 @@ import templatesRouter from './routes/templates.js';
 import contactsRouter from './routes/contacts.js';
 import autorepliesRouter from './routes/autoreplies.js';
 import statsRouter from './routes/stats.js';
+import adminRouter from './routes/admin.js';
 import sendRouter, { deviceInfoHandler } from './routes/public.js';
 
 const app = express();
@@ -73,6 +74,7 @@ app.use('/api/campaigns', requireAuth, campaignsRouter);
 app.use('/api/templates', requireAuth, templatesRouter);
 app.use('/api/contacts', requireAuth, contactsRouter);
 app.use('/api/autoreplies', requireAuth, autorepliesRouter);
+app.use('/api/admin', requireAuth, requireAdmin, adminRouter);
 
 if (fs.existsSync(DIST_DIR)) {
   app.use(express.static(DIST_DIR, { index: false, maxAge: process.env.NODE_ENV === 'production' ? '7d' : 0 }));

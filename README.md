@@ -20,6 +20,7 @@ Dibangun dengan **Node.js + Express 5**, **Baileys 7**, **SQLite (better-sqlite3
 - **Auto reply** — balas pesan masuk berdasarkan kata kunci (`contains`, `exact`, `starts_with`) per perangkat.
 - **Webhook realtime** — notifikasi `message.sent`, `message.failed`, `message.incoming`, dan event perangkat, ditandatangani HMAC-SHA256.
 - **API kompatibel Fonnte** — `POST /send` dengan header `Authorization: <token-perangkat>`.
+- **Panel Owner** — dashboard khusus pemilik platform untuk memantau seluruh pengguna, perangkat, lalu lintas pesan, kesehatan runtime, dan mengubah paket pengguna.
 - **Landing page & dashboard** — UI Bahasa Indonesia yang responsif, termasuk halaman dokumentasi API interaktif.
 
 ---
@@ -83,6 +84,20 @@ cd /root/wagateway
 
 Akun demo berisi contoh perangkat, pesan, kampanye, kontak, template, dan aturan auto-reply. Hapus folder `data/` lalu restart server untuk membuat ulang data demo dari nol. Set `SEED_DEMO=false` untuk menonaktifkannya.
 
+### Panel Owner
+
+Set `OWNER_EMAIL` ke email pemilik platform di `.env`, lalu restart layanan. Akun dengan email tersebut otomatis mendapat akses **Panel Owner** di `/app/owner`, dan akun baru yang mendaftar dengan email itu langsung menjadi owner.
+
+Panel Owner menampilkan ringkasan lintas pengguna: total pengguna dan perangkat, lalu lintas pesan 14 hari, tingkat keberhasilan pengiriman, kesehatan runtime (uptime, memori, ukuran database, sesi WhatsApp), distribusi paket, pengguna teraktif, daftar pengguna, seluruh perangkat, serta log pesan platform. Pemilik juga dapat mengubah paket pengguna langsung dari tabel.
+
+Akses ini dilindungi di server: seluruh endpoint `/api/admin/*` menolak akun non-owner dengan **403**.
+
+```bash
+# Promosikan akun yang sudah terdaftar tanpa mengubah data lain
+# (cukup set OWNER_EMAIL lalu restart)
+OWNER_EMAIL=owner@tristan.center
+```
+
 ---
 
 ## Konfigurasi `.env`
@@ -95,6 +110,7 @@ Akun demo berisi contoh perangkat, pesan, kampanye, kontak, template, dan aturan
 | `DATA_DIR` | `./data` | Lokasi database SQLite. |
 | `SESSION_DIR` | `./sessions` | Lokasi sesi Baileys per perangkat. |
 | `SEED_DEMO` | `true` | Seed akun dan data demo saat database kosong. |
+| `OWNER_EMAIL` | — | Email pemilik platform yang otomatis mendapat akses Panel Owner. |
 | `COOKIE_SECURE` | `false` | Set `true` bila diakses lewat HTTPS. |
 | `CORS_ORIGIN` | semua | Daftar origin dipisah koma, opsional. |
 | `TRUST_PROXY` | `false` | Set `true` jika berada di belakang reverse proxy. |

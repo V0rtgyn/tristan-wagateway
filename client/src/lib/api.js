@@ -99,4 +99,12 @@ export const api = {
   createAutoReply: (body) => request('/api/autoreplies', { method: 'POST', body }),
   updateAutoReply: (id, body) => request(`/api/autoreplies/${id}`, { method: 'PATCH', body }),
   deleteAutoReply: (id) => request(`/api/autoreplies/${id}`, { method: 'DELETE' }),
+
+  admin: {
+    overview: () => request('/api/admin/overview'),
+    users: (params) => request(`/api/admin/users${query(params)}`),
+    devices: () => request('/api/admin/devices'),
+    messages: (params) => request(`/api/admin/messages${query(params)}`),
+    updateUser: (id, body) => request(`/api/admin/users/${id}`, { method: 'PATCH', body }),
+  },
 };

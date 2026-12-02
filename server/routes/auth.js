@@ -47,10 +47,12 @@ router.post('/register', registerLimiter, async (req, res) => {
   const id = uid('usr');
   const createdAt = nowIso();
   const hash = await bcrypt.hash(password, 10);
+  const ownerEmail = String(process.env.OWNER_EMAIL || '').trim().toLowerCase();
+  const isOwner = Boolean(ownerEmail) && email === ownerEmail;
 
   db.prepare(
-    'INSERT INTO users (id, name, email, password_hash, plan, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-  ).run(id, name, email, hash, 'free', createdAt);
+    'INSERT INTO users (id, name, email, password_hash, plan, is_admin, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  ).run(id, name, email, hash, isOwner ? 'business' : 'free', isOwner ? 1 : 0, createdAt);
 
   db.prepare(
     'INSERT INTO templates (id, user_id, name, body, category, created_at) VALUES (?, ?, ?, ?, ?, ?)',

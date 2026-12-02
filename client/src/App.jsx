@@ -10,6 +10,7 @@ import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
 import NotFound from './pages/NotFound.jsx';
 import Overview from './pages/Overview.jsx';
+import Owner from './pages/Owner.jsx';
 import Devices from './pages/Devices.jsx';
 import SendMessage from './pages/SendMessage.jsx';
 import Broadcast from './pages/Broadcast.jsx';
@@ -92,6 +93,7 @@ export default function App() {
               }
             >
               <Route index element={<Overview />} />
+              <Route path="owner" element={<Owner />} />
               <Route path="devices" element={<Devices />} />
               <Route path="send" element={<SendMessage />} />
               <Route path="broadcast" element={<Broadcast />} />

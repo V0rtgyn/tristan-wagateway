@@ -18,6 +18,7 @@ db.exec(`
     email TEXT NOT NULL UNIQUE COLLATE NOCASE,
     password_hash TEXT NOT NULL,
     plan TEXT NOT NULL DEFAULT 'free',
+    is_admin INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
   );
 
@@ -108,6 +109,18 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_contacts_user ON contacts(user_id, name);
   CREATE INDEX IF NOT EXISTS idx_autoreplies_device ON auto_replies(device_id);
 `);
+
+// Migrasi ringan untuk database lama yang belum memiliki kolom admin.
+const userColumns = db.prepare('PRAGMA table_info(users)').all();
+if (!userColumns.some((column) => column.name === 'is_admin')) {
+  db.exec('ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0');
+}
+
+// Pemilik platform ditentukan lewat OWNER_EMAIL dan otomatis dipromosikan.
+const ownerEmail = String(process.env.OWNER_EMAIL || '').trim().toLowerCase();
+if (ownerEmail) {
+  db.prepare('UPDATE users SET is_admin = 1 WHERE email = ?').run(ownerEmail);
+}
 
 // Pesan yang sedang dikirim saat server mati akan diulang setelah restart.
 db.prepare("UPDATE messages SET status = 'scheduled' WHERE status = 'sending'").run();

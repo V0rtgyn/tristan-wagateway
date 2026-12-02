@@ -7,6 +7,7 @@ import {
   Bot,
   ChevronDown,
   Code2,
+  Crown,
   FileText,
   LayoutDashboard,
   LifeBuoy,
@@ -27,6 +28,11 @@ import { Avatar, Button, useToast } from './ui.jsx';
 import { Logo } from './Logo.jsx';
 
 const navigation = [
+  {
+    section: 'Owner',
+    ownerOnly: true,
+    items: [{ to: '/app/owner', label: 'Panel Owner', icon: Crown, end: true }],
+  },
   {
     section: 'Utama',
     items: [
@@ -55,6 +61,7 @@ const navigation = [
 
 const pageTitles = {
   '/app': 'Ringkasan',
+  '/app/owner': 'Panel Owner',
   '/app/devices': 'Perangkat',
   '/app/send': 'Kirim Pesan',
   '/app/broadcast': 'Siaran',
@@ -66,8 +73,9 @@ const pageTitles = {
   '/app/settings': 'Pengaturan',
 };
 
-function SidebarContent({ onNavigate, mobile = false }) {
+function SidebarContent({ onNavigate, mobile = false, user }) {
   const location = useLocation();
+  const isAdmin = Boolean(user?.is_admin);
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-[68px] shrink-0 items-center justify-between border-b border-white/[0.06] px-5">
@@ -87,7 +95,9 @@ function SidebarContent({ onNavigate, mobile = false }) {
       </div>
 
       <nav className="scroll-thin min-h-0 flex-1 overflow-y-auto px-3 py-5">
-        {navigation.map((group) => (
+        {navigation
+          .filter((group) => !group.ownerOnly || isAdmin)
+          .map((group) => (
           <div key={group.section} className="mb-5 last:mb-0">
             <p className="mb-2 px-3 text-[9px] font-bold uppercase tracking-[0.18em] text-ink-500">
               {group.section}
@@ -258,7 +268,7 @@ export default function DashboardLayout() {
         )}
       >
         <div className="pointer-events-none absolute inset-x-0 top-0 h-64 bg-gradient-to-b from-brand-500/[0.06] to-transparent" />
-        <SidebarContent onNavigate={() => setMobileOpen(false)} mobile />
+        <SidebarContent onNavigate={() => setMobileOpen(false)} mobile user={user} />
       </aside>
 
       <div className="min-h-screen lg:pl-[264px]">
@@ -331,6 +341,16 @@ export default function DashboardLayout() {
                       <p className="mt-0.5 truncate text-[11px] text-ink-500">{user?.email}</p>
                     </div>
                     <div className="p-1.5">
+                      {user?.is_admin ? (
+                        <Link
+                          to="/app/owner"
+                          className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-[12.5px] font-semibold text-ink-600 transition hover:bg-ink-50 hover:text-ink-900"
+                          role="menuitem"
+                        >
+                          <Crown className="h-4 w-4 text-amber-500" />
+                          Panel Owner
+                        </Link>
+                      ) : null}
                       <Link
                         to="/app/settings"
                         className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-[12.5px] font-semibold text-ink-600 transition hover:bg-ink-50 hover:text-ink-900"

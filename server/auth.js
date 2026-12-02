@@ -31,6 +31,7 @@ export function publicUser(user) {
     name: user.name,
     email: user.email,
     plan: user.plan,
+    is_admin: Boolean(user.is_admin),
     created_at: user.created_at,
   };
 }
@@ -55,6 +56,13 @@ export function requireAuth(req, res, next) {
   } catch {
     throw httpError(401, 'Sesi Anda sudah berakhir. Silakan masuk kembali.');
   }
+}
+
+export function requireAdmin(req, res, next) {
+  if (!req.user?.is_admin) {
+    throw httpError(403, 'Halaman ini khusus pemilik platform.');
+  }
+  next();
 }
 
 function readDeviceToken(req) {
