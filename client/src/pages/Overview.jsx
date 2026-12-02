@@ -306,13 +306,13 @@ export default function Overview() {
                         <stop offset="100%" stopColor="#fb7185" stopOpacity={0.01} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid vertical={false} stroke="#eef1f5" strokeDasharray="3 5" />
+                    <CartesianGrid vertical={false} stroke="var(--chart-grid)" strokeDasharray="3 5" />
                     <XAxis
                       dataKey="date"
                       tickFormatter={chartDayLabel}
                       axisLine={false}
                       tickLine={false}
-                      tick={{ fontSize: 10.5, fill: '#98a3b3', fontWeight: 500 }}
+                      tick={{ fontSize: 10.5, fill: 'var(--chart-tick)', fontWeight: 500 }}
                       dy={8}
                     />
                     <YAxis
@@ -320,9 +320,9 @@ export default function Overview() {
                       tickLine={false}
                       allowDecimals={false}
                       width={34}
-                      tick={{ fontSize: 10, fill: '#b3bbc8' }}
+                      tick={{ fontSize: 10, fill: 'var(--chart-tick-muted)' }}
                     />
-                    <Tooltip content={<ChartTooltip />} cursor={{ stroke: '#d5dbe4', strokeDasharray: '4 4' }} />
+                    <Tooltip content={<ChartTooltip />} cursor={{ stroke: 'var(--chart-cursor)', strokeDasharray: '4 4' }} />
                     <Area
                       type="monotone"
                       dataKey="failed"
@@ -330,7 +330,7 @@ export default function Overview() {
                       strokeWidth={1.8}
                       fill="url(#failedFill)"
                       dot={false}
-                      activeDot={{ r: 3.5, strokeWidth: 2, stroke: '#fff' }}
+                      activeDot={{ r: 3.5, strokeWidth: 2, stroke: 'var(--chart-dot)' }}
                     />
                     <Area
                       type="monotone"
@@ -339,7 +339,7 @@ export default function Overview() {
                       strokeWidth={2.2}
                       fill="url(#sentFill)"
                       dot={false}
-                      activeDot={{ r: 4, strokeWidth: 2, stroke: '#fff' }}
+                      activeDot={{ r: 4, strokeWidth: 2, stroke: 'var(--chart-dot)' }}
                     />
                   </AreaChart>
                 </ResponsiveContainer>

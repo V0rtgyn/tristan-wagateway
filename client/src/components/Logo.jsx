@@ -10,7 +10,7 @@ export function LogoMark({ className }) {
         className,
       )}
     >
-      <span className="absolute inset-x-0 top-0 h-px bg-white/40" />
+      <span className="absolute inset-x-0 top-0 h-px bg-white/[0.4]" />
       <svg viewBox="0 0 24 24" className="relative h-[19px] w-[19px] text-white" fill="currentColor">
         <defs>
           <linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1" />

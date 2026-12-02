@@ -23,6 +23,7 @@ Dibangun dengan **Node.js + Express 5**, **Baileys 7**, **SQLite (better-sqlite3
 - **Panel Owner** — dashboard khusus pemilik platform untuk memantau seluruh pengguna, perangkat, lalu lintas pesan, kesehatan runtime, dan mengubah paket pengguna.
 - **Proteksi login** — Cloudflare Turnstile pada halaman masuk dan pendaftaran, dengan verifikasi token di server.
 - **Landing page & dashboard** — UI Bahasa Indonesia yang responsif, termasuk halaman dokumentasi API interaktif.
+- **Tema terang & gelap** — pilihan tampilan di landing page, halaman masuk, dashboard, dan Pengaturan. Preferensi disimpan di perangkat dan mengikuti tema sistem saat pertama kali dibuka.
 
 ---
 
@@ -107,6 +108,10 @@ Isi `TURNSTILE_SITE_KEY` dan `TURNSTILE_SECRET_KEY` di `.env` untuk mengaktifkan
 - Bila kedua variabel kosong, Turnstile otomatis nonaktif dan form tetap berjalan seperti biasa.
 - Bila layanan verifikasi Cloudflare tidak dapat dihubungi, server menolak permintaan dengan **503** agar tidak terjadi bypass.
 - Site key dikirim ke browser lewat `GET /api/config`; secret key hanya tersimpan di server.
+
+### Tema terang & gelap
+
+Tombol tema tersedia di navbar landing page, halaman masuk/daftar, header dashboard, dan kartu **Tampilan** di menu **Pengaturan**. Pilihan disimpan di `localStorage` (`tristan-theme`), sedangkan kunjungan pertama mengikuti preferensi sistem operasi. Widget Turnstile ikut menyesuaikan tema, dan grafik dashboard memakai variabel warna khusus tema.
 
 ---
 

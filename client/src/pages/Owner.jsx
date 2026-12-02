@@ -958,7 +958,7 @@ export default function Owner() {
                         <stop offset="100%" stopColor="#fb7185" stopOpacity={0.01} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid vertical={false} stroke="#eef1f5" strokeDasharray="3 5" />
+                    <CartesianGrid vertical={false} stroke="var(--chart-grid)" strokeDasharray="3 5" />
                     <XAxis
                       dataKey="date"
                       tickFormatter={(value) =>
@@ -970,7 +970,7 @@ export default function Owner() {
                       }
                       axisLine={false}
                       tickLine={false}
-                      tick={{ fontSize: 10, fill: '#98a3b3', fontWeight: 500 }}
+                      tick={{ fontSize: 10, fill: 'var(--chart-tick)', fontWeight: 500 }}
                       dy={8}
                       interval={1}
                     />
@@ -979,9 +979,9 @@ export default function Owner() {
                       tickLine={false}
                       allowDecimals={false}
                       width={34}
-                      tick={{ fontSize: 10, fill: '#b3bbc8' }}
+                      tick={{ fontSize: 10, fill: 'var(--chart-tick-muted)' }}
                     />
-                    <Tooltip content={<ChartTooltip />} cursor={{ stroke: '#d5dbe4', strokeDasharray: '4 4' }} />
+                    <Tooltip content={<ChartTooltip />} cursor={{ stroke: 'var(--chart-cursor)', strokeDasharray: '4 4' }} />
                     <Area
                       type="monotone"
                       dataKey="incoming"
@@ -989,7 +989,7 @@ export default function Owner() {
                       strokeWidth={1.6}
                       fill="url(#platformIncoming)"
                       dot={false}
-                      activeDot={{ r: 3, strokeWidth: 2, stroke: '#fff' }}
+                      activeDot={{ r: 3, strokeWidth: 2, stroke: 'var(--chart-dot)' }}
                     />
                     <Area
                       type="monotone"
@@ -998,7 +998,7 @@ export default function Owner() {
                       strokeWidth={1.6}
                       fill="url(#platformFailed)"
                       dot={false}
-                      activeDot={{ r: 3, strokeWidth: 2, stroke: '#fff' }}
+                      activeDot={{ r: 3, strokeWidth: 2, stroke: 'var(--chart-dot)' }}
                     />
                     <Area
                       type="monotone"
@@ -1007,7 +1007,7 @@ export default function Owner() {
                       strokeWidth={2.2}
                       fill="url(#platformSent)"
                       dot={false}
-                      activeDot={{ r: 4, strokeWidth: 2, stroke: '#fff' }}
+                      activeDot={{ r: 4, strokeWidth: 2, stroke: 'var(--chart-dot)' }}
                     />
                   </AreaChart>
                 </ResponsiveContainer>

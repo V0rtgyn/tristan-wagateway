@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, CheckCheck, ShieldCheck, Sparkles, Zap } from 'lucide-react';
 import { Logo } from './Logo.jsx';
 import { Avatar } from './ui.jsx';
+import ThemeToggle from './ThemeToggle.jsx';
 
 export default function AuthLayout({ children, title, subtitle, footer }) {
   return (
@@ -100,13 +101,16 @@ export default function AuthLayout({ children, title, subtitle, footer }) {
           <Link to="/" className="rounded-xl lg:hidden">
             <Logo subtitle />
           </Link>
-          <Link
-            to="/"
-            className="ml-auto inline-flex items-center gap-1.5 text-[12px] font-semibold text-ink-500 transition hover:text-ink-900"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Kembali ke beranda
-          </Link>
+          <div className="ml-auto flex items-center gap-2">
+            <ThemeToggle />
+            <Link
+              to="/"
+              className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-ink-500 transition hover:text-ink-900"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Kembali ke beranda
+            </Link>
+          </div>
         </div>
 
         <div className="flex flex-1 items-center justify-center px-5 py-8 sm:px-8 lg:px-10">

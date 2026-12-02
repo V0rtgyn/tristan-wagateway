@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { api } from './lib/api.js';
+import { ThemeProvider } from './lib/theme.jsx';
 import { Spinner, ToastProvider } from './components/ui.jsx';
 import { LogoMark } from './components/Logo.jsx';
 import DashboardLayout from './components/DashboardLayout.jsx';
@@ -76,38 +77,40 @@ function ScrollToTop() {
 
 export default function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <BrowserRouter>
-          <ScrollToTop />
-          <Routes>
-            <Route path="/" element={<Landing />} />
-            <Route path="/login" element={<Login />} />
-            <Route path="/register" element={<Register />} />
-            <Route
-              path="/app"
-              element={
-                <Authenticated>
-                  <DashboardLayout />
-                </Authenticated>
-              }
-            >
-              <Route index element={<Overview />} />
-              <Route path="owner" element={<Owner />} />
-              <Route path="devices" element={<Devices />} />
-              <Route path="send" element={<SendMessage />} />
-              <Route path="broadcast" element={<Broadcast />} />
-              <Route path="messages" element={<Messages />} />
-              <Route path="templates" element={<Templates />} />
-              <Route path="contacts" element={<Contacts />} />
-              <Route path="autoreply" element={<AutoReply />} />
-              <Route path="api" element={<ApiDocs />} />
-              <Route path="settings" element={<Settings />} />
-            </Route>
-            <Route path="*" element={<NotFound />} />
-          </Routes>
-        </BrowserRouter>
-      </ToastProvider>
-    </QueryClientProvider>
+    <ThemeProvider>
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <BrowserRouter>
+            <ScrollToTop />
+            <Routes>
+              <Route path="/" element={<Landing />} />
+              <Route path="/login" element={<Login />} />
+              <Route path="/register" element={<Register />} />
+              <Route
+                path="/app"
+                element={
+                  <Authenticated>
+                    <DashboardLayout />
+                  </Authenticated>
+                }
+              >
+                <Route index element={<Overview />} />
+                <Route path="owner" element={<Owner />} />
+                <Route path="devices" element={<Devices />} />
+                <Route path="send" element={<SendMessage />} />
+                <Route path="broadcast" element={<Broadcast />} />
+                <Route path="messages" element={<Messages />} />
+                <Route path="templates" element={<Templates />} />
+                <Route path="contacts" element={<Contacts />} />
+                <Route path="autoreply" element={<AutoReply />} />
+                <Route path="api" element={<ApiDocs />} />
+                <Route path="settings" element={<Settings />} />
+              </Route>
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </BrowserRouter>
+        </ToastProvider>
+      </QueryClientProvider>
+    </ThemeProvider>
   );
 }

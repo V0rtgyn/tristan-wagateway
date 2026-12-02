@@ -5,19 +5,24 @@ import {
   ArrowRight,
   BadgeCheck,
   CalendarDays,
+  Check,
   CreditCard,
   KeyRound,
   LifeBuoy,
   Lock,
   Mail,
+  Moon,
+  Palette,
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Sun,
   UserRound,
   Zap,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
-import { formatDateLong, formatNumber, planMeta } from '../lib/format.js';
+import { cn, formatDateLong, formatNumber, planMeta } from '../lib/format.js';
+import { useTheme } from '../lib/theme.jsx';
 import {
   Avatar,
   Badge,
@@ -223,6 +228,100 @@ function PasswordCard() {
   );
 }
 
+function ThemeCard() {
+  const { theme, setTheme } = useTheme();
+
+  const options = [
+    {
+      value: 'light',
+      label: 'Terang',
+      description: 'Tampilan cerah dengan latar putih.',
+      icon: Sun,
+      preview: { bg: '#f6f8fa', card: '#ffffff', line: '#c5cdd9', border: '#e1e6ed', sidebar: '#0a111d' },
+    },
+    {
+      value: 'dark',
+      label: 'Gelap',
+      description: 'Lebih nyaman untuk mata di ruangan redup.',
+      icon: Moon,
+      preview: { bg: '#0a111d', card: '#162235', line: '#64748b', border: '#26344a', sidebar: '#101a2b' },
+    },
+  ];
+
+  return (
+    <Card className="overflow-hidden">
+      <div className="border-b border-ink-100 px-5 py-4 sm:px-6">
+        <div className="flex items-center gap-2.5">
+          <span className="grid h-8 w-8 place-items-center rounded-lg bg-ink-50 text-ink-500 ring-1 ring-ink-100">
+            <Palette className="h-4 w-4" />
+          </span>
+          <div>
+            <h2 className="text-[14px] font-bold tracking-tight text-ink-900">Tampilan</h2>
+            <p className="text-[11px] text-ink-400">Pilih tema terang atau gelap untuk seluruh dashboard.</p>
+          </div>
+          <span className="ml-auto rounded-full border border-ink-200 bg-ink-25 px-2.5 py-1 text-[9.5px] font-bold text-ink-500">
+            {theme === 'dark' ? 'Gelap aktif' : 'Terang aktif'}
+          </span>
+        </div>
+      </div>
+      <div className="grid gap-3 p-5 sm:grid-cols-2 sm:p-6">
+        {options.map((option) => {
+          const Icon = option.icon;
+          const active = theme === option.value;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              onClick={() => setTheme(option.value)}
+              aria-pressed={active}
+              className={cn(
+                'rounded-xl border p-3 text-left transition',
+                active
+                  ? 'border-brand-500 bg-brand-50/40 ring-2 ring-brand-500/15'
+                  : 'border-ink-200 bg-white hover:border-ink-300 hover:bg-ink-50',
+              )}
+            >
+              <span className="flex items-center justify-between">
+                <span className="flex items-center gap-2 text-[12.5px] font-bold text-ink-800">
+                  <Icon className="h-4 w-4 text-ink-500" />
+                  {option.label}
+                </span>
+                <span
+                  className={cn(
+                    'grid h-4 w-4 place-items-center rounded-full border',
+                    active ? 'border-brand-600 bg-brand-600 text-white' : 'border-ink-300 bg-white',
+                  )}
+                >
+                  {active ? <Check className="h-2.5 w-2.5" /> : null}
+                </span>
+              </span>
+              <span
+                className="mt-2.5 block overflow-hidden rounded-lg border"
+                style={{ borderColor: option.preview.border, backgroundColor: option.preview.bg }}
+              >
+                <span className="flex h-16">
+                  <span
+                    className="w-9 border-r"
+                    style={{ backgroundColor: option.preview.sidebar, borderColor: option.preview.border }}
+                  />
+                  <span className="flex-1 p-2">
+                    <span className="block h-1.5 w-12 rounded-full" style={{ backgroundColor: option.preview.line }} />
+                    <span
+                      className="mt-1.5 block h-6 rounded-md border"
+                      style={{ backgroundColor: option.preview.card, borderColor: option.preview.border }}
+                    />
+                  </span>
+                </span>
+              </span>
+              <span className="mt-2 block text-[10px] leading-relaxed text-ink-400">{option.description}</span>
+            </button>
+          );
+        })}
+      </div>
+    </Card>
+  );
+}
+
 export default function Settings() {
   const { data: meData, isLoading: meLoading } = useQuery({ queryKey: ['me'], queryFn: api.me });
   const { data: statsData, isLoading: statsLoading } = useQuery({ queryKey: ['stats'], queryFn: api.stats });
@@ -259,6 +358,7 @@ export default function Settings() {
           ) : (
             <ProfileCard user={user} />
           )}
+          <ThemeCard />
           <PasswordCard />
         </div>
 

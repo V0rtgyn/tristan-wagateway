@@ -182,7 +182,7 @@ export function Toggle({ checked, onChange, disabled, label }) {
     >
       <span
         className={cn(
-          'inline-block h-[18px] w-[18px] transform rounded-full bg-white shadow transition-transform',
+          'theme-keep-light inline-block h-[18px] w-[18px] transform rounded-full bg-white shadow transition-transform',
           checked ? 'translate-x-[23px]' : 'translate-x-[4px]',
         )}
       />

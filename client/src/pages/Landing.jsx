@@ -27,6 +27,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { Logo } from '../components/Logo.jsx';
+import ThemeToggle from '../components/ThemeToggle.jsx';
 import { Avatar, CodeBlock } from '../components/ui.jsx';
 import { cn } from '../lib/format.js';
 
@@ -250,6 +251,7 @@ function Navbar() {
         </nav>
 
         <div className="hidden items-center gap-2 md:flex">
+          <ThemeToggle />
           <Link
             to="/login"
             className="inline-flex h-10 items-center rounded-xl px-4 text-[13px] font-semibold text-ink-600 transition hover:bg-ink-100 hover:text-ink-900"
@@ -265,14 +267,17 @@ function Navbar() {
           </Link>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setOpen((value) => !value)}
-          className="grid h-10 w-10 place-items-center rounded-xl border border-ink-200 bg-white text-ink-700 md:hidden"
-          aria-label="Buka menu"
-        >
-          {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-        </button>
+        <div className="flex items-center gap-2 md:hidden">
+          <ThemeToggle />
+          <button
+            type="button"
+            onClick={() => setOpen((value) => !value)}
+            className="grid h-10 w-10 place-items-center rounded-xl border border-ink-200 bg-white text-ink-700"
+            aria-label="Buka menu"
+          >
+            {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
+        </div>
       </div>
 
       {open ? (
@@ -863,7 +868,7 @@ export default function Landing() {
             <div className="mt-7 flex flex-col justify-center gap-2.5 sm:flex-row">
               <Link
                 to="/register"
-                className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-white px-6 text-[14px] font-bold text-brand-700 shadow-sm transition hover:bg-brand-50"
+                className="theme-keep-light inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-white px-6 text-[14px] font-bold text-brand-700 shadow-sm transition hover:bg-brand-50"
               >
                 Mulai gratis <ArrowRight className="h-4 w-4" />
               </Link>

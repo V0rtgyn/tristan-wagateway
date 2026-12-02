@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { AlertCircle, ShieldCheck } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { cn } from '../lib/format.js';
+import { useTheme } from '../lib/theme.jsx';
 
 const SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 let scriptPromise = null;
@@ -48,6 +49,9 @@ export default function TurnstileWidget({
   action = 'auth',
   className,
 }) {
+  const { theme } = useTheme();
+  const dark = theme === 'dark';
+
   const { data, isLoading, isError } = useQuery({
     queryKey: ['config'],
     queryFn: api.config,
@@ -72,6 +76,7 @@ export default function TurnstileWidget({
 
     let cancelled = false;
     setFailed(false);
+    onTokenRef.current?.(null);
 
     loadTurnstile()
       .then((turnstile) => {
@@ -89,7 +94,7 @@ export default function TurnstileWidget({
         widgetRef.current = turnstile.render(containerRef.current, {
           sitekey: siteKey,
           action,
-          theme: 'light',
+          theme: dark ? 'dark' : 'light',
           language: 'id',
           size: 'flexible',
           callback: (token) => onTokenRef.current?.(token),
@@ -119,7 +124,7 @@ export default function TurnstileWidget({
       }
       if (containerRef.current) containerRef.current.innerHTML = '';
     };
-  }, [enabled, siteKey, action]);
+  }, [enabled, siteKey, action, dark]);
 
   useEffect(() => {
     if (!resetKey || !widgetRef.current || !window.turnstile) return;

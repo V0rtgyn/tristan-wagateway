@@ -26,6 +26,7 @@ import { api } from '../lib/api.js';
 import { cn, connectionMeta } from '../lib/format.js';
 import { Avatar, Button, useToast } from './ui.jsx';
 import { Logo } from './Logo.jsx';
+import ThemeToggle from './ThemeToggle.jsx';
 
 const navigation = [
   {
@@ -315,6 +316,8 @@ export default function DashboardLayout() {
                 <BookOpen className="h-4 w-4" />
                 Docs
               </Link>
+
+              <ThemeToggle />
 
               <div className="relative" ref={profileRef}>
                 <button

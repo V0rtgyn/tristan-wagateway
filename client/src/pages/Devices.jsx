@@ -179,7 +179,7 @@ function ConnectModal({ open, device, onClose, onConnected }) {
 
           {mode === 'qr' ? (
             <div className="grid items-center gap-6 sm:grid-cols-[210px_1fr]">
-              <div className="mx-auto flex h-[210px] w-[210px] items-center justify-center rounded-2xl border border-ink-200 bg-white p-2 shadow-sm">
+              <div className="theme-keep-light mx-auto flex h-[210px] w-[210px] items-center justify-center rounded-2xl border border-ink-200 bg-white p-2 shadow-sm">
                 {data?.qr ? (
                   <img src={data.qr} alt="QR code WhatsApp" className="h-full w-full rounded-xl" />
                 ) : (
