@@ -1,0 +1,400 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  ArrowRight,
+  BadgeCheck,
+  CalendarDays,
+  CreditCard,
+  KeyRound,
+  LifeBuoy,
+  Lock,
+  Mail,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  UserRound,
+  Zap,
+} from 'lucide-react';
+import { api } from '../lib/api.js';
+import { formatDateLong, formatNumber, planMeta } from '../lib/format.js';
+import {
+  Avatar,
+  Badge,
+  Button,
+  Callout,
+  Card,
+  CopyButton,
+  Field,
+  Input,
+  PageHeader,
+  ProgressBar,
+  Skeleton,
+  buttonClass,
+  useToast,
+} from '../components/ui.jsx';
+
+function ProfileCard({ user }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [form, setForm] = useState({ name: '', email: '' });
+
+  useEffect(() => {
+    if (user) setForm({ name: user.name || '', email: user.email || '' });
+  }, [user?.id, user?.name, user?.email]);
+
+  const save = useMutation({
+    mutationFn: api.updateProfile,
+    onSuccess: (data) => {
+      queryClient.setQueryData(['me'], data);
+      queryClient.invalidateQueries({ queryKey: ['me'] });
+      toast.success('Profil berhasil diperbarui.');
+    },
+    onError: (error) => toast.error(error.message),
+  });
+
+  const fields = save.error?.fields || {};
+
+  const submit = (event) => {
+    event.preventDefault();
+    if (form.name.trim().length < 2) {
+      toast.error('Nama minimal 2 karakter.');
+      return;
+    }
+    save.mutate(form);
+  };
+
+  return (
+    <Card className="overflow-hidden">
+      <div className="border-b border-ink-100 px-5 py-4 sm:px-6">
+        <div className="flex items-center gap-2.5">
+          <span className="grid h-8 w-8 place-items-center rounded-lg bg-ink-50 text-ink-500 ring-1 ring-ink-100">
+            <UserRound className="h-4 w-4" />
+          </span>
+          <div>
+            <h2 className="text-[14px] font-bold tracking-tight text-ink-900">Profil akun</h2>
+            <p className="text-[11px] text-ink-400">Nama dan email yang dipakai untuk masuk.</p>
+          </div>
+        </div>
+      </div>
+      <form onSubmit={submit} className="space-y-4 p-5 sm:p-6">
+        <div className="flex items-center gap-3">
+          <Avatar name={form.name || user?.name} size="lg" />
+          <div>
+            <p className="text-[13px] font-bold text-ink-900">{form.name || 'Pengguna Tristan'}</p>
+            <p className="text-[11px] text-ink-400">{form.email || 'email@domain.com'}</p>
+            <span className="mt-1 inline-flex items-center gap-1 text-[9.5px] font-semibold text-brand-700">
+              <BadgeCheck className="h-3 w-3" /> Akun terverifikasi
+            </span>
+          </div>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Nama lengkap" error={fields.name}>
+            <div className="relative">
+              <UserRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
+              <Input
+                value={form.name}
+                onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
+                placeholder="Nama Anda"
+                className="pl-10"
+                invalid={Boolean(fields.name)}
+              />
+            </div>
+          </Field>
+          <Field label="Alamat email" error={fields.email}>
+            <div className="relative">
+              <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
+              <Input
+                type="email"
+                value={form.email}
+                onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))}
+                placeholder="nama@perusahaan.com"
+                className="pl-10"
+                invalid={Boolean(fields.email)}
+              />
+            </div>
+          </Field>
+        </div>
+
+        <div className="flex justify-end">
+          <Button type="submit" variant="brand" loading={save.isPending}>
+            Simpan profil
+          </Button>
+        </div>
+      </form>
+    </Card>
+  );
+}
+
+function PasswordCard() {
+  const toast = useToast();
+  const [form, setForm] = useState({ current_password: '', new_password: '', confirm: '' });
+
+  const save = useMutation({
+    mutationFn: api.updatePassword,
+    onSuccess: () => {
+      toast.success('Kata sandi berhasil diperbarui.');
+      setForm({ current_password: '', new_password: '', confirm: '' });
+    },
+    onError: (error) => toast.error(error.message),
+  });
+
+  const fields = save.error?.fields || {};
+
+  const submit = (event) => {
+    event.preventDefault();
+    if (!form.current_password) {
+      toast.error('Masukkan kata sandi saat ini.');
+      return;
+    }
+    if (form.new_password.length < 6) {
+      toast.error('Kata sandi baru minimal 6 karakter.');
+      return;
+    }
+    if (form.new_password !== form.confirm) {
+      toast.error('Konfirmasi kata sandi tidak sama.');
+      return;
+    }
+    save.mutate({ current_password: form.current_password, new_password: form.new_password });
+  };
+
+  return (
+    <Card className="overflow-hidden">
+      <div className="border-b border-ink-100 px-5 py-4 sm:px-6">
+        <div className="flex items-center gap-2.5">
+          <span className="grid h-8 w-8 place-items-center rounded-lg bg-ink-50 text-ink-500 ring-1 ring-ink-100">
+            <Lock className="h-4 w-4" />
+          </span>
+          <div>
+            <h2 className="text-[14px] font-bold tracking-tight text-ink-900">Keamanan</h2>
+            <p className="text-[11px] text-ink-400">Ubah kata sandi untuk menjaga akses akun.</p>
+          </div>
+        </div>
+      </div>
+      <form onSubmit={submit} className="space-y-4 p-5 sm:p-6">
+        <Field label="Kata sandi saat ini" error={fields.current_password}>
+          <div className="relative">
+            <KeyRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
+            <Input
+              type="password"
+              autoComplete="current-password"
+              value={form.current_password}
+              onChange={(event) => setForm((current) => ({ ...current, current_password: event.target.value }))}
+              placeholder="Masukkan kata sandi saat ini"
+              className="pl-10"
+              invalid={Boolean(fields.current_password)}
+            />
+          </div>
+        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Kata sandi baru" hint="min. 6 karakter" error={fields.new_password}>
+            <Input
+              type="password"
+              autoComplete="new-password"
+              value={form.new_password}
+              onChange={(event) => setForm((current) => ({ ...current, new_password: event.target.value }))}
+              placeholder="Kata sandi baru"
+              invalid={Boolean(fields.new_password)}
+            />
+          </Field>
+          <Field label="Ulangi kata sandi baru">
+            <Input
+              type="password"
+              autoComplete="new-password"
+              value={form.confirm}
+              onChange={(event) => setForm((current) => ({ ...current, confirm: event.target.value }))}
+              placeholder="Ulangi kata sandi"
+            />
+          </Field>
+        </div>
+
+        <div className="flex flex-col items-start justify-between gap-3 rounded-xl bg-ink-25 px-4 py-3 ring-1 ring-ink-100 sm:flex-row sm:items-center">
+          <p className="flex items-start gap-2 text-[10.5px] leading-relaxed text-ink-500">
+            <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-600" />
+            Gunakan kombinasi huruf, angka, dan simbol. Jangan pakai kata sandi yang sama dengan akun lain.
+          </p>
+          <Button type="submit" variant="outline" loading={save.isPending} className="shrink-0">
+            Ubah kata sandi
+          </Button>
+        </div>
+      </form>
+    </Card>
+  );
+}
+
+export default function Settings() {
+  const { data: meData, isLoading: meLoading } = useQuery({ queryKey: ['me'], queryFn: api.me });
+  const { data: statsData, isLoading: statsLoading } = useQuery({ queryKey: ['stats'], queryFn: api.stats });
+  const { data: devicesData } = useQuery({ queryKey: ['devices'], queryFn: api.devices });
+
+  const user = meData?.user;
+  const devices = devicesData?.items || [];
+  const stats = statsData?.totals || {};
+  const deviceSummary = statsData?.devices || {};
+  const plan = planMeta(user?.plan);
+
+  const usedMessages = Number(stats.sent_this_month) || 0;
+  const messageLimit = plan.messageLimit;
+  const usedDevices = Number(deviceSummary.total) || 0;
+  const messagePercent = messageLimit ? Math.min(100, Math.round((usedMessages / messageLimit) * 100)) : 0;
+  const devicePercent = plan.deviceLimit ? Math.min(100, Math.round((usedDevices / plan.deviceLimit) * 100)) : 0;
+  const primaryDevice = devices[0] || null;
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Pengaturan"
+        description="Kelola profil, keamanan akun, dan pantau penggunaan kuota paket Anda."
+      />
+
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="space-y-4">
+          {meLoading ? (
+            <Card className="space-y-3 p-6">
+              <Skeleton className="h-12 w-48" />
+              <Skeleton className="h-10 rounded-xl" />
+              <Skeleton className="h-10 rounded-xl" />
+            </Card>
+          ) : (
+            <ProfileCard user={user} />
+          )}
+          <PasswordCard />
+        </div>
+
+        <div className="space-y-4 xl:sticky xl:top-24 xl:self-start">
+          <div className="relative overflow-hidden rounded-2xl bg-ink-950 p-5 text-white shadow-float">
+            <div className="pointer-events-none absolute -right-8 -top-10 h-36 w-36 rounded-full bg-brand-500/20 blur-3xl" />
+            <div className="relative">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-400/20 bg-brand-400/10 px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.14em] text-brand-300">
+                  <Sparkles className="h-2.5 w-2.5" /> Paket aktif
+                </span>
+                <Badge className="bg-white/10 text-white ring-white/15">{plan.name}</Badge>
+              </div>
+
+              <div className="mt-4 flex items-baseline gap-1.5">
+                <span className="text-[30px] font-extrabold tracking-[-0.03em]">{plan.price}</span>
+                <span className="text-[11px] text-ink-400">/ bulan</span>
+              </div>
+              <p className="mt-1 text-[11.5px] leading-relaxed text-ink-400">{plan.description}</p>
+
+              <div className="mt-5 space-y-4">
+                <div>
+                  <div className="flex items-center justify-between text-[10.5px]">
+                    <span className="text-ink-400">Pesan bulan ini</span>
+                    <span className="font-bold text-white">
+                      {formatNumber(usedMessages)} / {formatNumber(messageLimit)}
+                    </span>
+                  </div>
+                  <ProgressBar
+                    value={usedMessages}
+                    max={messageLimit}
+                    className="mt-1.5 bg-white/10"
+                    barClassName={messagePercent > 85 ? 'bg-amber-400' : 'bg-brand-400'}
+                  />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between text-[10.5px]">
+                    <span className="text-ink-400">Perangkat</span>
+                    <span className="font-bold text-white">
+                      {formatNumber(usedDevices)} / {formatNumber(plan.deviceLimit)}
+                    </span>
+                  </div>
+                  <ProgressBar
+                    value={usedDevices}
+                    max={plan.deviceLimit}
+                    className="mt-1.5 bg-white/10"
+                    barClassName={devicePercent > 85 ? 'bg-amber-400' : 'bg-brand-400'}
+                  />
+                </div>
+              </div>
+
+              <div className="mt-5 flex items-center justify-between border-t border-white/10 pt-3.5 text-[10px] text-ink-400">
+                <span className="flex items-center gap-1.5">
+                  <Zap className="h-3 w-3 text-brand-400" /> {formatNumber(plan.messageLimit)} pesan / bulan
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <Smartphone className="h-3 w-3 text-brand-400" /> {plan.deviceLimit} perangkat
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <Card className="overflow-hidden">
+            <div className="border-b border-ink-100 px-5 py-3.5">
+              <p className="text-[12px] font-bold text-ink-800">Informasi akun</p>
+            </div>
+            <div className="divide-y divide-ink-100">
+              {[
+                ['Status paket', plan.name, CreditCard],
+                ['Terdaftar sejak', user?.created_at ? formatDateLong(user.created_at) : '—', CalendarDays],
+                ['Email login', user?.email || '—', Mail],
+                ['Perangkat aktif', `${formatNumber(deviceSummary.connected || 0)} terhubung`, Smartphone],
+              ].map(([label, value, Icon]) => (
+                <div key={label} className="flex items-center gap-3 px-5 py-3">
+                  <Icon className="h-3.5 w-3.5 shrink-0 text-ink-400" />
+                  <span className="text-[11px] text-ink-500">{label}</span>
+                  <span className="ml-auto max-w-[160px] truncate text-right text-[11px] font-semibold text-ink-800">
+                    {value}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          {primaryDevice ? (
+            <Card className="p-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="grid h-7 w-7 place-items-center rounded-lg bg-brand-50 text-brand-600">
+                    <KeyRound className="h-3.5 w-3.5" />
+                  </span>
+                  <p className="text-[11.5px] font-bold text-ink-800">Token API</p>
+                </div>
+                <Link to="/app/devices" className="text-[10px] font-bold text-brand-700 hover:text-brand-800">
+                  Kelola
+                </Link>
+              </div>
+              <div className="mt-2.5">
+                <CopyButton value={primaryDevice.token} showValue />
+              </div>
+              <p className="mt-2 text-[10px] leading-relaxed text-ink-400">
+                Token untuk <strong className="text-ink-600">{primaryDevice.name}</strong>. Jangan bagikan token ke
+                pihak yang tidak berwenang.
+              </p>
+            </Card>
+          ) : null}
+
+          <Card className="p-4">
+            <div className="flex items-center gap-2">
+              <span className="grid h-7 w-7 place-items-center rounded-lg bg-ink-50 text-ink-500">
+                <LifeBuoy className="h-3.5 w-3.5" />
+              </span>
+              <p className="text-[11.5px] font-bold text-ink-800">Butuh bantuan?</p>
+            </div>
+            <p className="mt-2 text-[10.5px] leading-relaxed text-ink-400">
+              Ada pertanyaan tentang paket, kuota, atau integrasi? Tim kami siap membantu.
+            </p>
+            <div className="mt-3 grid gap-2">
+              <a
+                href="mailto:hello@tristan.id"
+                className={buttonClass({ variant: 'outline', size: 'sm', className: 'w-full' })}
+              >
+                <Mail className="h-3.5 w-3.5" /> hello@tristan.id
+              </a>
+              <Link to="/app/api" className={buttonClass({ variant: 'soft', size: 'sm', className: 'w-full' })}>
+                Buka dokumentasi <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          </Card>
+        </div>
+      </div>
+
+      <Callout tone="slate" icon={ShieldCheck}>
+        Akun Anda dilindungi dengan enkripsi kata sandi bcrypt dan sesi JWT httpOnly. Keluar dari perangkat yang tidak
+        lagi Anda gunakan untuk menjaga keamanan akun.
+      </Callout>
+    </div>
+  );
+}

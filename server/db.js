@@ -1,0 +1,461 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import Database from 'better-sqlite3';
+import bcrypt from 'bcryptjs';
+import { uid, randomToken, displayPhone } from './utils.js';
+
+const DATA_DIR = path.resolve(process.env.DATA_DIR || './data');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+const db = new Database(path.join(DATA_DIR, 'tristan.db'));
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    plan TEXT NOT NULL DEFAULT 'free',
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS devices (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    phone TEXT,
+    status TEXT NOT NULL DEFAULT 'disconnected',
+    token TEXT NOT NULL UNIQUE,
+    webhook_url TEXT,
+    webhook_secret TEXT,
+    connected_at TEXT,
+    last_seen TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS campaigns (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    device_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    message TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'scheduled',
+    total INTEGER NOT NULL DEFAULT 0,
+    sent INTEGER NOT NULL DEFAULT 0,
+    failed INTEGER NOT NULL DEFAULT 0,
+    delay INTEGER NOT NULL DEFAULT 5,
+    scheduled_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS messages (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    device_id TEXT,
+    campaign_id TEXT,
+    direction TEXT NOT NULL DEFAULT 'out',
+    type TEXT NOT NULL DEFAULT 'text',
+    to_jid TEXT NOT NULL,
+    to_name TEXT,
+    body TEXT,
+    media_url TEXT,
+    status TEXT NOT NULL DEFAULT 'scheduled',
+    error TEXT,
+    wa_message_id TEXT,
+    scheduled_at TEXT,
+    sent_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS templates (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    body TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'umum',
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS contacts (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    tags TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+    UNIQUE (user_id, phone)
+  );
+
+  CREATE TABLE IF NOT EXISTS auto_replies (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    device_id TEXT NOT NULL,
+    keyword TEXT NOT NULL,
+    match_type TEXT NOT NULL DEFAULT 'contains',
+    response TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_messages_user_created ON messages(user_id, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_messages_device_created ON messages(device_id, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_messages_status_schedule ON messages(status, scheduled_at);
+  CREATE INDEX IF NOT EXISTS idx_messages_campaign ON messages(campaign_id);
+  CREATE INDEX IF NOT EXISTS idx_devices_user ON devices(user_id);
+  CREATE INDEX IF NOT EXISTS idx_campaigns_user ON campaigns(user_id, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_contacts_user ON contacts(user_id, name);
+  CREATE INDEX IF NOT EXISTS idx_autoreplies_device ON auto_replies(device_id);
+`);
+
+// Pesan yang sedang dikirim saat server mati akan diulang setelah restart.
+db.prepare("UPDATE messages SET status = 'scheduled' WHERE status = 'sending'").run();
+
+const demoSeeded = db.prepare('SELECT COUNT(*) AS count FROM users').get().count > 0;
+
+if (!demoSeeded && process.env.SEED_DEMO !== 'false') {
+  seedDemo();
+}
+
+function seedDemo() {
+  const now = Date.now();
+  const iso = (offsetMs = 0) => new Date(now + offsetMs).toISOString();
+  const daysAgo = (days, hour = 10, minute = 0) => {
+    const d = new Date();
+    d.setDate(d.getDate() - days);
+    d.setHours(hour, minute, 0, 0);
+    return d.toISOString();
+  };
+
+  const demoUserId = 'usr_demo_tristan';
+  const csDeviceId = 'dev_demo_cs';
+  const mktDeviceId = 'dev_demo_marketing';
+  const promoCampaignId = 'cmp_demo_promo';
+  const followUpCampaignId = 'cmp_demo_followup';
+
+  const templates = [
+    {
+      id: 'tpl_demo_welcome',
+      name: 'Sambutan Pelanggan Baru',
+      category: 'sapaan',
+      body: 'Halo Kak {{nama}}! Terima kasih sudah menghubungi *Tristan Store*. Ada yang bisa kami bantu hari ini?',
+    },
+    {
+      id: 'tpl_demo_otp',
+      name: 'Kode Verifikasi OTP',
+      category: 'transaksi',
+      body: 'Kode verifikasi Anda adalah *{{otp}}*. Berlaku 5 menit. Jangan bagikan kode ini kepada siapa pun.',
+    },
+    {
+      id: 'tpl_demo_promo',
+      name: 'Promo Akhir Tahun',
+      category: 'promo',
+      body: 'Kak {{nama}}, promo akhir tahun sudah dimulai! Diskon 25% untuk semua produk, hanya sampai 31 Desember. Balas *PROMO* untuk katalog lengkap.',
+    },
+  ];
+
+  const contacts = [
+    ['Budi Santoso', '6281211112222', 'pelanggan,vip'],
+    ['Siti Rahmawati', '6281333334444', 'pelanggan'],
+    ['Andi Pratama', '6281555556666', 'leads'],
+    ['Dewi Lestari', '6281777778888', 'pelanggan,vip'],
+    ['Rizky Maulana', '6281999990000', 'leads'],
+    ['Nadia Putri', '6282212345678', 'pelanggan'],
+    ['Fajar Nugroho', '6285712345678', 'leads'],
+    ['Maya Anggraini', '6287812345678', 'pelanggan'],
+  ].map(([name, phone, tags]) => ({
+    id: uid('con'),
+    name,
+    phone,
+    tags,
+  }));
+
+  const textSamples = [
+    'Halo Kak, pesanan Anda sudah kami kemas dan siap dikirim hari ini. Terima kasih sudah berbelanja!',
+    'Pengingat: pembayaran invoice INV-2026-0117 jatuh tempo besok ya Kak.',
+    'Hai! Produk yang Kakak tanyakan sudah restock. Mau kami bantu proses pesanannya?',
+    'Terima kasih sudah menghubungi Tristan Store. Ada lagi yang bisa kami bantu?',
+    'Kak, ongkir ke alamat tersebut Rp18.000 dengan estimasi 2-3 hari kerja.',
+    'Selamat! Kakak terpilih mendapatkan voucher belanja Rp50.000. Berlaku sampai akhir bulan ini.',
+    'Pesanan dengan nomor TRX-88213 sudah diterima. Terima kasih atas kepercayaan Kakak.',
+  ];
+
+  const insertUser = db.prepare(
+    'INSERT INTO users (id, name, email, password_hash, plan, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+  );
+  const insertDevice = db.prepare(`
+    INSERT INTO devices (id, user_id, name, phone, status, token, webhook_url, webhook_secret, connected_at, last_seen, created_at)
+    VALUES (@id, @user_id, @name, @phone, @status, @token, @webhook_url, @webhook_secret, @connected_at, @last_seen, @created_at)
+  `);
+  const insertCampaign = db.prepare(`
+    INSERT INTO campaigns (id, user_id, device_id, name, message, status, total, sent, failed, delay, scheduled_at, created_at)
+    VALUES (@id, @user_id, @device_id, @name, @message, @status, @total, @sent, @failed, @delay, @scheduled_at, @created_at)
+  `);
+  const insertMessage = db.prepare(`
+    INSERT INTO messages (id, user_id, device_id, campaign_id, direction, type, to_jid, to_name, body, media_url, status, error, wa_message_id, scheduled_at, sent_at, created_at)
+    VALUES (@id, @user_id, @device_id, @campaign_id, @direction, @type, @to_jid, @to_name, @body, @media_url, @status, @error, @wa_message_id, @scheduled_at, @sent_at, @created_at)
+  `);
+  const insertTemplate = db.prepare(
+    'INSERT INTO templates (id, user_id, name, body, category, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+  );
+  const insertContact = db.prepare(
+    'INSERT INTO contacts (id, user_id, name, phone, tags, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+  );
+  const insertAutoReply = db.prepare(`
+    INSERT INTO auto_replies (id, user_id, device_id, keyword, match_type, response, enabled, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const seed = db.transaction(() => {
+    insertUser.run(
+      demoUserId,
+      'Tristan Demo',
+      'demo@tristan.id',
+      bcrypt.hashSync('demo123', 10),
+      'pro',
+      daysAgo(24),
+    );
+
+    insertDevice.run({
+      id: csDeviceId,
+      user_id: demoUserId,
+      name: 'CS Utama',
+      phone: '6281234567890',
+      status: 'disconnected',
+      token: 'twg_demo_cs_9Xk2mQ7r',
+      webhook_url: '',
+      webhook_secret: randomToken('whsec'),
+      connected_at: null,
+      last_seen: daysAgo(0, 9, 12),
+      created_at: daysAgo(21),
+    });
+
+    insertDevice.run({
+      id: mktDeviceId,
+      user_id: demoUserId,
+      name: 'Marketing',
+      phone: '6289876543210',
+      status: 'disconnected',
+      token: 'twg_demo_mkt_4Lm8pR2s',
+      webhook_url: '',
+      webhook_secret: randomToken('whsec'),
+      connected_at: null,
+      last_seen: daysAgo(2, 16, 40),
+      created_at: daysAgo(14),
+    });
+
+    for (const contact of contacts) {
+      insertContact.run(contact.id, demoUserId, contact.name, contact.phone, contact.tags, daysAgo(10));
+    }
+
+    for (const template of templates) {
+      insertTemplate.run(uid('tpl'), demoUserId, template.name, template.body, template.category, daysAgo(8));
+    }
+
+    for (const contact of contacts.slice(0, 4)) {
+      insertMessage.run({
+        id: uid('msg'),
+        user_id: demoUserId,
+        device_id: csDeviceId,
+        campaign_id: promoCampaignId,
+        direction: 'out',
+        type: 'text',
+        to_jid: `${contact.phone}@s.whatsapp.net`,
+        to_name: contact.name,
+        body: `Kak ${contact.name.split(' ')[0]}, promo akhir tahun sudah dimulai! Diskon 25% untuk semua produk.`,
+        media_url: null,
+        status: 'sent',
+        error: null,
+        wa_message_id: `WA_DEMO_${uid('x')}`,
+        scheduled_at: daysAgo(2, 10, 0),
+        sent_at: daysAgo(2, 10, 1),
+        created_at: daysAgo(2, 10, 0),
+      });
+    }
+
+    const promoBodies = [
+      'Halo Kak, promo akhir tahun sudah dimulai! Diskon 25% untuk semua produk, hanya sampai 31 Desember.',
+      'Kak, stok terbatas untuk seri terbaru. Mau kami reservasi kan satu untuk Kakak?',
+      'Terima kasih sudah berbelanja! Pesanan Kakak kami proses hari ini.',
+    ];
+    for (let i = 0; i < 12; i += 1) {
+      const contact = contacts[i % contacts.length];
+      const failed = i === 4 || i === 9;
+      const time = daysAgo(2, 10, 1 + i * 2);
+      insertMessage.run({
+        id: uid('msg'),
+        user_id: demoUserId,
+        device_id: csDeviceId,
+        campaign_id: promoCampaignId,
+        direction: 'out',
+        type: 'text',
+        to_jid: `${contact.phone}@s.whatsapp.net`,
+        to_name: contact.name,
+        body: promoBodies[i % promoBodies.length],
+        media_url: null,
+        status: failed ? 'failed' : 'sent',
+        error: failed ? 'Nomor tujuan tidak terdaftar di WhatsApp' : null,
+        wa_message_id: failed ? null : `WA_DEMO_${uid('x')}`,
+        scheduled_at: time,
+        sent_at: failed ? null : time,
+        created_at: time,
+      });
+    }
+    insertCampaign.run({
+      id: promoCampaignId,
+      user_id: demoUserId,
+      device_id: csDeviceId,
+      name: 'Promo Akhir Tahun',
+      message: promoBodies[0],
+      status: 'done',
+      total: 16,
+      sent: 14,
+      failed: 2,
+      delay: 8,
+      scheduled_at: daysAgo(2, 10, 0),
+      created_at: daysAgo(3, 15, 20),
+    });
+
+    const futureBase = now + 2 * 24 * 60 * 60 * 1000;
+    for (let i = 0; i < 12; i += 1) {
+      const contact = contacts[i % contacts.length];
+      const time = new Date(futureBase + i * 5 * 1000).toISOString();
+      insertMessage.run({
+        id: uid('msg'),
+        user_id: demoUserId,
+        device_id: mktDeviceId,
+        campaign_id: followUpCampaignId,
+        direction: 'out',
+        type: 'text',
+        to_jid: `${contact.phone}@s.whatsapp.net`,
+        to_name: contact.name,
+        body: `Halo Kak ${contact.name.split(' ')[0]}, apakah masih tertarik dengan produk yang Kakak lihat kemarin?`,
+        media_url: null,
+        status: 'scheduled',
+        error: null,
+        wa_message_id: null,
+        scheduled_at: time,
+        sent_at: null,
+        created_at: iso(-60 * 60 * 1000),
+      });
+    }
+    insertCampaign.run({
+      id: followUpCampaignId,
+      user_id: demoUserId,
+      device_id: mktDeviceId,
+      name: 'Follow-up Leads Desember',
+      message: 'Halo Kak {{nama}}, apakah masih tertarik dengan produk yang Kakak lihat kemarin?',
+      status: 'scheduled',
+      total: 12,
+      sent: 0,
+      failed: 0,
+      delay: 5,
+      scheduled_at: new Date(futureBase).toISOString(),
+      created_at: iso(-60 * 60 * 1000),
+    });
+
+    let counter = 0;
+    for (let day = 0; day < 7; day += 1) {
+      const messageCount = day === 0 ? 6 : 4 + (day % 3);
+      for (let i = 0; i < messageCount; i += 1) {
+        const contact = contacts[(day * 3 + i) % contacts.length];
+        const failed = counter % 11 === 0 && counter !== 0;
+        const time = daysAgo(day, 8 + i, (i * 7) % 60);
+        insertMessage.run({
+          id: uid('msg'),
+          user_id: demoUserId,
+          device_id: day % 2 === 0 ? csDeviceId : mktDeviceId,
+          campaign_id: null,
+          direction: 'out',
+          type: 'text',
+          to_jid: `${contact.phone}@s.whatsapp.net`,
+          to_name: contact.name,
+          body: textSamples[counter % textSamples.length],
+          media_url: null,
+          status: failed ? 'failed' : 'sent',
+          error: failed ? 'Perangkat terputus saat pengiriman' : null,
+          wa_message_id: failed ? null : `WA_DEMO_${uid('x')}`,
+          scheduled_at: time,
+          sent_at: failed ? null : time,
+          created_at: time,
+        });
+        counter += 1;
+      }
+    }
+
+    insertMessage.run({
+      id: uid('msg'),
+      user_id: demoUserId,
+      device_id: csDeviceId,
+      campaign_id: null,
+      direction: 'in',
+      type: 'text',
+      to_jid: '6281211112222@s.whatsapp.net',
+      to_name: 'Budi Santoso',
+      body: 'Halo, produk yang saya pesan kemarin sudah dikirim belum ya?',
+      media_url: null,
+      status: 'received',
+      error: null,
+      wa_message_id: `WA_DEMO_${uid('x')}`,
+      scheduled_at: null,
+      sent_at: null,
+      created_at: iso(-52 * 60 * 1000),
+    });
+
+    insertMessage.run({
+      id: uid('msg'),
+      user_id: demoUserId,
+      device_id: csDeviceId,
+      campaign_id: null,
+      direction: 'in',
+      type: 'text',
+      to_jid: '6281333334444@s.whatsapp.net',
+      to_name: 'Siti Rahmawati',
+      body: 'Kak, mau tanya harga yang varian warna biru dong.',
+      media_url: null,
+      status: 'received',
+      error: null,
+      wa_message_id: `WA_DEMO_${uid('x')}`,
+      scheduled_at: null,
+      sent_at: null,
+      created_at: iso(-2 * 60 * 60 * 1000),
+    });
+
+    insertAutoReply.run(
+      `ar_${uid('x')}`,
+      demoUserId,
+      csDeviceId,
+      'harga',
+      'contains',
+      'Halo Kak! Untuk daftar harga terbaru, silakan cek katalog kami di https://tristan.id/katalog. Ada yang bisa kami bantu?',
+      1,
+      daysAgo(6),
+    );
+    insertAutoReply.run(
+      `ar_${uid('x')}`,
+      demoUserId,
+      csDeviceId,
+      'jam buka',
+      'contains',
+      'Kami buka setiap Senin–Sabtu, pukul 09.00–18.00 WIB. Terima kasih sudah menghubungi Tristan Store!',
+      1,
+      daysAgo(6),
+    );
+    insertAutoReply.run(
+      `ar_${uid('x')}`,
+      demoUserId,
+      mktDeviceId,
+      'promo',
+      'starts_with',
+      'Promo aktif bulan ini: diskon 25% + gratis ongkir min. belanja Rp150.000. Balas *PROMO* untuk info lengkap.',
+      1,
+      daysAgo(4),
+    );
+  });
+
+  seed();
+  console.log('[tristan] Data demo dibuat → login: demo@tristan.id / demo123');
+}
+
+export { db, displayPhone };

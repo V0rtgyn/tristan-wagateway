@@ -1,0 +1,6 @@
+tunnel: <TUNNEL_UUID>
+credentials-file: /etc/cloudflared/<TUNNEL_UUID>.json
+ingress:
+  - hostname: wagateway.tristan.center
+    service: http://localhost:80
+  - service: http_status:404

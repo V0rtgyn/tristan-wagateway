@@ -1,0 +1,146 @@
+import 'dotenv/config';
+import fs from 'node:fs';
+import path from 'node:path';
+import express from 'express';
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
+import rateLimit from 'express-rate-limit';
+import { db } from './db.js';
+import { deviceTokenAuth, requireAuth } from './auth.js';
+import { httpError } from './utils.js';
+import { restoreSessions, shutdownSessions } from './devices.js';
+import { startScheduler, stopScheduler } from './scheduler.js';
+import authRouter from './routes/auth.js';
+import devicesRouter from './routes/devices.js';
+import messagesRouter from './routes/messages.js';
+import campaignsRouter from './routes/campaigns.js';
+import templatesRouter from './routes/templates.js';
+import contactsRouter from './routes/contacts.js';
+import autorepliesRouter from './routes/autoreplies.js';
+import statsRouter from './routes/stats.js';
+import sendRouter, { deviceInfoHandler } from './routes/public.js';
+
+const app = express();
+const PORT = Number(process.env.PORT) || 3210;
+const DIST_DIR = path.resolve(process.env.DIST_DIR || './dist');
+
+app.disable('x-powered-by');
+if (process.env.TRUST_PROXY === 'true') app.set('trust proxy', 1);
+
+app.use(
+  cors({
+    origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : true,
+    credentials: true,
+  }),
+);
+app.use(express.json({ limit: '15mb' }));
+app.use(cookieParser());
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
+
+const publicLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 120,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { status: false, reason: 'Batas permintaan API tercapai. Coba lagi sebentar lagi.' },
+});
+
+app.get('/api/health', (req, res) => {
+  res.json({
+    ok: true,
+    data: {
+      status: 'ok',
+      service: 'Tristan Whatsapp Gateway',
+      time: new Date().toISOString(),
+    },
+  });
+});
+
+// API publik — kompatibel dengan pola Fonnte: Authorization: <token perangkat>
+app.use('/send', publicLimiter, sendRouter);
+app.use('/api/v1/send', publicLimiter, sendRouter);
+app.get('/api/v1/device', publicLimiter, deviceTokenAuth, deviceInfoHandler);
+
+app.use('/api/auth', authRouter);
+app.use('/api/stats', requireAuth, statsRouter);
+app.use('/api/devices', requireAuth, devicesRouter);
+app.use('/api/messages', requireAuth, messagesRouter);
+app.use('/api/campaigns', requireAuth, campaignsRouter);
+app.use('/api/templates', requireAuth, templatesRouter);
+app.use('/api/contacts', requireAuth, contactsRouter);
+app.use('/api/autoreplies', requireAuth, autorepliesRouter);
+
+if (fs.existsSync(DIST_DIR)) {
+  app.use(express.static(DIST_DIR, { index: false, maxAge: process.env.NODE_ENV === 'production' ? '7d' : 0 }));
+  app.use((req, res, next) => {
+    if (req.method !== 'GET') return next();
+    if (req.path.startsWith('/api') || req.path.startsWith('/send')) return next();
+    if (path.extname(req.path)) return next();
+    res.sendFile(path.join(DIST_DIR, 'index.html'));
+  });
+}
+
+app.use((req, res, next) => {
+  next(httpError(404, 'Endpoint tidak ditemukan.'));
+});
+
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  const isParseError = error?.type === 'entity.parse.failed';
+  const status = isParseError ? 400 : error?.status || 500;
+  const message = isParseError
+    ? 'Body permintaan bukan JSON yang valid.'
+    : status >= 500
+      ? 'Terjadi kesalahan pada server.'
+      : error.message;
+
+  if (status >= 500) {
+    console.error('[tristan] Kesalahan server:', error);
+  }
+
+  const isPublicApi = req.path === '/send' || req.path.startsWith('/send/') || req.path.startsWith('/api/v1');
+  if (isPublicApi) {
+    res.status(status).json({ status: false, reason: message });
+    return;
+  }
+
+  res.status(status).json({
+    ok: false,
+    error: message,
+    ...(error?.fields ? { fields: error.fields } : {}),
+  });
+});
+
+const server = app.listen(PORT, '0.0.0.0', () => {
+  console.log('');
+  console.log('  █ Tristan Whatsapp Gateway');
+  console.log(`  ▸ API & dashboard : http://localhost:${PORT}`);
+  console.log(`  ▸ Database        : ${path.resolve(process.env.DATA_DIR || './data')}/tristan.db`);
+  console.log('');
+  restoreSessions();
+  startScheduler();
+});
+
+async function shutdown(signal) {
+  console.log(`\n[tristan] Menerima ${signal}, menutup dengan rapi...`);
+  stopScheduler();
+  server.close();
+  await shutdownSessions();
+  try {
+    db.close();
+  } catch {
+    // abaikan
+  }
+  process.exit(0);
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[tristan] Unhandled rejection:', reason);
+});
