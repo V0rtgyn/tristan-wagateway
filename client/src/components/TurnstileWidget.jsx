@@ -91,7 +91,7 @@ export default function TurnstileWidget({
           action,
           theme: 'light',
           language: 'id',
-          size: 'normal',
+          size: 'flexible',
           callback: (token) => onTokenRef.current?.(token),
           'expired-callback': () => onTokenRef.current?.(null),
           'error-callback': () => {
