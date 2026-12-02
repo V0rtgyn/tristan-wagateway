@@ -1,19 +1,30 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ArrowRight, Eye, EyeOff, Lock, Mail, Sparkles } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { Button, Field, Input, useToast } from '../components/ui.jsx';
 import AuthLayout from '../components/AuthLayout.jsx';
+import TurnstileWidget from '../components/TurnstileWidget.jsx';
 
 export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState(null);
+  const [turnstileReset, setTurnstileReset] = useState(0);
+  const [formError, setFormError] = useState('');
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
   const toast = useToast();
+
+  const { data: configData, isLoading: configLoading, isError: configFailed } = useQuery({
+    queryKey: ['config'],
+    queryFn: api.config,
+    staleTime: 5 * 60 * 1000,
+  });
+  const turnstileEnabled = Boolean(configData?.turnstile?.enabled);
 
   const login = useMutation({
     mutationFn: api.login,
@@ -25,15 +36,51 @@ export default function Login() {
     },
   });
 
+  useEffect(() => {
+    if (login.isError) {
+      setTurnstileToken(null);
+      setTurnstileReset((value) => value + 1);
+    }
+  }, [login.isError, login.error]);
+
   const submit = (event) => {
     event.preventDefault();
-    login.mutate({ email, password });
+    if (configLoading) return;
+    if (configFailed) {
+      setFormError('Konfigurasi keamanan tidak dapat dimuat. Muat ulang halaman lalu coba lagi.');
+      return;
+    }
+    if (turnstileEnabled && !turnstileToken) {
+      setFormError('Selesaikan verifikasi keamanan terlebih dahulu.');
+      return;
+    }
+    setFormError('');
+    login.mutate({
+      email,
+      password,
+      ...(turnstileEnabled ? { turnstile_token: turnstileToken } : {}),
+    });
   };
 
   const useDemo = () => {
     setEmail('demo@tristan.id');
     setPassword('demo123');
-    login.mutate({ email: 'demo@tristan.id', password: 'demo123' });
+    if (configLoading) return;
+    if (configFailed) {
+      setFormError('Konfigurasi keamanan tidak dapat dimuat. Muat ulang halaman lalu coba lagi.');
+      return;
+    }
+    if (turnstileEnabled && !turnstileToken) {
+      setFormError('');
+      toast.info('Kredensial demo sudah terisi. Selesaikan verifikasi keamanan lalu klik Masuk.');
+      return;
+    }
+    setFormError('');
+    login.mutate({
+      email: 'demo@tristan.id',
+      password: 'demo123',
+      ...(turnstileEnabled ? { turnstile_token: turnstileToken } : {}),
+    });
   };
 
   return (
@@ -49,10 +96,10 @@ export default function Login() {
         </>
       }
     >
-      {login.isError ? (
+      {formError || login.isError ? (
         <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-[12.5px] text-rose-700">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{login.error.message}</span>
+          <span>{formError || login.error.message}</span>
         </div>
       ) : null}
 
@@ -96,6 +143,12 @@ export default function Login() {
             </button>
           </div>
         </Field>
+
+        <TurnstileWidget
+          action="login"
+          onToken={setTurnstileToken}
+          resetKey={turnstileReset}
+        />
 
         <Button type="submit" variant="brand" size="lg" className="w-full" loading={login.isPending} rightIcon={ArrowRight}>
           Masuk ke dashboard

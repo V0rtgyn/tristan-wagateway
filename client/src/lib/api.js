@@ -53,6 +53,7 @@ function query(params = {}) {
 }
 
 export const api = {
+  config: () => request('/api/config'),
   me: () => request('/api/auth/me'),
   login: (body) => request('/api/auth/login', { method: 'POST', body }),
   register: (body) => request('/api/auth/register', { method: 'POST', body }),

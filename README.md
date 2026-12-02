@@ -21,6 +21,7 @@ Dibangun dengan **Node.js + Express 5**, **Baileys 7**, **SQLite (better-sqlite3
 - **Webhook realtime** — notifikasi `message.sent`, `message.failed`, `message.incoming`, dan event perangkat, ditandatangani HMAC-SHA256.
 - **API kompatibel Fonnte** — `POST /send` dengan header `Authorization: <token-perangkat>`.
 - **Panel Owner** — dashboard khusus pemilik platform untuk memantau seluruh pengguna, perangkat, lalu lintas pesan, kesehatan runtime, dan mengubah paket pengguna.
+- **Proteksi login** — Cloudflare Turnstile pada halaman masuk dan pendaftaran, dengan verifikasi token di server.
 - **Landing page & dashboard** — UI Bahasa Indonesia yang responsif, termasuk halaman dokumentasi API interaktif.
 
 ---
@@ -98,6 +99,15 @@ Akses ini dilindungi di server: seluruh endpoint `/api/admin/*` menolak akun non
 OWNER_EMAIL=owner@tristan.center
 ```
 
+### Cloudflare Turnstile
+
+Isi `TURNSTILE_SITE_KEY` dan `TURNSTILE_SECRET_KEY` di `.env` untuk mengaktifkan proteksi bot pada halaman masuk dan pendaftaran. Buat widget **Managed** di dashboard Cloudflare Turnstile, lalu tambahkan domain aplikasi (misalnya `wagateway.tristan.center`, `localhost`, dan `127.0.0.1`).
+
+- Server memverifikasi token ke `siteverify` Cloudflare sebelum memproses login/register.
+- Bila kedua variabel kosong, Turnstile otomatis nonaktif dan form tetap berjalan seperti biasa.
+- Bila layanan verifikasi Cloudflare tidak dapat dihubungi, server menolak permintaan dengan **503** agar tidak terjadi bypass.
+- Site key dikirim ke browser lewat `GET /api/config`; secret key hanya tersimpan di server.
+
 ---
 
 ## Konfigurasi `.env`
@@ -114,6 +124,8 @@ OWNER_EMAIL=owner@tristan.center
 | `COOKIE_SECURE` | `false` | Set `true` bila diakses lewat HTTPS. |
 | `CORS_ORIGIN` | semua | Daftar origin dipisah koma, opsional. |
 | `TRUST_PROXY` | `false` | Set `true` jika berada di belakang reverse proxy. |
+| `TURNSTILE_SITE_KEY` | — | Site key Cloudflare Turnstile (publik). |
+| `TURNSTILE_SECRET_KEY` | — | Secret key Cloudflare Turnstile (server saja). |
 | `BAILEYS_LOG` | `silent` | Level log Baileys: `silent`, `error`, `warn`, `info`, `debug`. |
 
 ---

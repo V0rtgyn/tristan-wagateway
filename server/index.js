@@ -7,6 +7,7 @@ import cors from 'cors';
 import rateLimit from 'express-rate-limit';
 import { db } from './db.js';
 import { deviceTokenAuth, requireAdmin, requireAuth } from './auth.js';
+import { publicTurnstileConfig } from './turnstile.js';
 import { httpError } from './utils.js';
 import { restoreSessions, shutdownSessions } from './devices.js';
 import { startScheduler, stopScheduler } from './scheduler.js';
@@ -57,6 +58,15 @@ app.get('/api/health', (req, res) => {
       status: 'ok',
       service: 'Tristan Whatsapp Gateway',
       time: new Date().toISOString(),
+    },
+  });
+});
+
+app.get('/api/config', (req, res) => {
+  res.json({
+    ok: true,
+    data: {
+      turnstile: publicTurnstileConfig(),
     },
   });
 });

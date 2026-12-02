@@ -1,17 +1,28 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ArrowRight, Eye, EyeOff, Lock, Mail, UserRound } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { Button, Field, Input, useToast } from '../components/ui.jsx';
 import AuthLayout from '../components/AuthLayout.jsx';
+import TurnstileWidget from '../components/TurnstileWidget.jsx';
 
 export default function Register() {
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [showPassword, setShowPassword] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState(null);
+  const [turnstileReset, setTurnstileReset] = useState(0);
+  const [formError, setFormError] = useState('');
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
+
+  const { data: configData, isLoading: configLoading, isError: configFailed } = useQuery({
+    queryKey: ['config'],
+    queryFn: api.config,
+    staleTime: 5 * 60 * 1000,
+  });
+  const turnstileEnabled = Boolean(configData?.turnstile?.enabled);
 
   const register = useMutation({
     mutationFn: api.register,
@@ -22,11 +33,31 @@ export default function Register() {
     },
   });
 
+  useEffect(() => {
+    if (register.isError) {
+      setTurnstileToken(null);
+      setTurnstileReset((value) => value + 1);
+    }
+  }, [register.isError, register.error]);
+
   const update = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
 
   const submit = (event) => {
     event.preventDefault();
-    register.mutate(form);
+    if (configLoading) return;
+    if (configFailed) {
+      setFormError('Konfigurasi keamanan tidak dapat dimuat. Muat ulang halaman lalu coba lagi.');
+      return;
+    }
+    if (turnstileEnabled && !turnstileToken) {
+      setFormError('Selesaikan verifikasi keamanan terlebih dahulu.');
+      return;
+    }
+    setFormError('');
+    register.mutate({
+      ...form,
+      ...(turnstileEnabled ? { turnstile_token: turnstileToken } : {}),
+    });
   };
 
   const fields = register.error?.fields || {};
@@ -44,10 +75,10 @@ export default function Register() {
         </>
       }
     >
-      {register.isError ? (
+      {formError || register.isError ? (
         <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-[12.5px] text-rose-700">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{register.error.message}</span>
+          <span>{formError || register.error.message}</span>
         </div>
       ) : null}
 
@@ -110,6 +141,12 @@ export default function Register() {
             </button>
           </div>
         </Field>
+
+        <TurnstileWidget
+          action="register"
+          onToken={setTurnstileToken}
+          resetKey={turnstileReset}
+        />
 
         <Button type="submit" variant="brand" size="lg" className="w-full" loading={register.isPending} rightIcon={ArrowRight}>
           Buat akun gratis

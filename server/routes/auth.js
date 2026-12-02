@@ -9,6 +9,7 @@ import {
   setAuthCookie,
   signToken,
 } from '../auth.js';
+import { requireTurnstile } from '../turnstile.js';
 import { assert, httpError, isValidEmail, nowIso, uid } from '../utils.js';
 
 const router = express.Router();
@@ -30,6 +31,8 @@ const registerLimiter = rateLimit({
 });
 
 router.post('/register', registerLimiter, async (req, res) => {
+  await requireTurnstile(req);
+
   const name = String(req.body?.name || '').trim();
   const email = String(req.body?.email || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
@@ -71,6 +74,8 @@ router.post('/register', registerLimiter, async (req, res) => {
 });
 
 router.post('/login', loginLimiter, async (req, res) => {
+  await requireTurnstile(req);
+
   const email = String(req.body?.email || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
   assert(email && password, 400, 'Email dan kata sandi wajib diisi.');
