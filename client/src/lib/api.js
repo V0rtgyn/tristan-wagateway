@@ -101,6 +101,17 @@ export const api = {
   updateAutoReply: (id, body) => request(`/api/autoreplies/${id}`, { method: 'PATCH', body }),
   deleteAutoReply: (id) => request(`/api/autoreplies/${id}`, { method: 'DELETE' }),
 
+  billing: {
+    config: () => request('/api/billing/config'),
+    payments: (params) => request(`/api/billing/payments${query(params)}`),
+    payment: (id, { sync = false } = {}) =>
+      request(`/api/billing/payments/${encodeURIComponent(id)}${sync ? '?sync=1' : ''}`),
+    syncPayment: (id) =>
+      request(`/api/billing/payments/${encodeURIComponent(id)}/sync`, { method: 'POST' }),
+    checkout: (body) => request('/api/billing/checkout', { method: 'POST', body }),
+    qrUrl: (id) => `/api/billing/payments/${encodeURIComponent(id)}/qr`,
+  },
+
   admin: {
     overview: () => request('/api/admin/overview'),
     users: (params) => request(`/api/admin/users${query(params)}`),

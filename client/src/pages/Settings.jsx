@@ -21,7 +21,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
-import { cn, formatDateLong, formatNumber, planMeta } from '../lib/format.js';
+import { cn, formatDate, formatDateLong, formatNumber, planMeta } from '../lib/format.js';
 import { useTheme } from '../lib/theme.jsx';
 import {
   Avatar,
@@ -378,6 +378,14 @@ export default function Settings() {
                 <span className="text-[11px] text-ink-400">/ bulan</span>
               </div>
               <p className="mt-1 text-[11.5px] leading-relaxed text-ink-400">{plan.description}</p>
+              <p className="mt-1.5 flex items-center gap-1.5 text-[10.5px] font-semibold text-ink-400">
+                <CalendarDays className="h-3 w-3 text-brand-400" />
+                {user?.plan_expires_at
+                  ? `Aktif hingga ${formatDate(user.plan_expires_at)}`
+                  : user?.plan === 'free'
+                    ? 'Paket gratis tanpa batas waktu'
+                    : 'Tanpa batas waktu'}
+              </p>
 
               <div className="mt-5 space-y-4">
                 <div>
@@ -418,6 +426,13 @@ export default function Settings() {
                   <Smartphone className="h-3 w-3 text-brand-400" /> {plan.deviceLimit} perangkat
                 </span>
               </div>
+
+              <Link
+                to="/app/billing"
+                className={buttonClass({ variant: 'white', size: 'sm', className: 'mt-4 w-full' })}
+              >
+                Kelola paket & pembayaran <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
             </div>
           </div>
 
@@ -428,6 +443,9 @@ export default function Settings() {
             <div className="divide-y divide-ink-100">
               {[
                 ['Status paket', plan.name, CreditCard],
+                user?.plan_expires_at
+                  ? ['Masa aktif', formatDateLong(user.plan_expires_at), CalendarDays]
+                  : ['Masa aktif', 'Tanpa batas waktu', CalendarDays],
                 ['Terdaftar sejak', user?.created_at ? formatDateLong(user.created_at) : '—', CalendarDays],
                 ['Email login', user?.email || '—', Mail],
                 ['Perangkat aktif', `${formatNumber(deviceSummary.connected || 0)} terhubung`, Smartphone],

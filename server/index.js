@@ -9,6 +9,7 @@ import { db } from './db.js';
 import { deviceTokenAuth, requireAdmin, requireAuth } from './auth.js';
 import { publicTurnstileConfig } from './turnstile.js';
 import { httpError } from './utils.js';
+import { expireDuePlans } from './billing.js';
 import { restoreSessions, shutdownSessions } from './devices.js';
 import { startScheduler, stopScheduler } from './scheduler.js';
 import authRouter from './routes/auth.js';
@@ -20,6 +21,7 @@ import contactsRouter from './routes/contacts.js';
 import autorepliesRouter from './routes/autoreplies.js';
 import statsRouter from './routes/stats.js';
 import adminRouter from './routes/admin.js';
+import billingRouter from './routes/billing.js';
 import sendRouter, { deviceInfoHandler } from './routes/public.js';
 
 const app = express();
@@ -84,6 +86,7 @@ app.use('/api/campaigns', requireAuth, campaignsRouter);
 app.use('/api/templates', requireAuth, templatesRouter);
 app.use('/api/contacts', requireAuth, contactsRouter);
 app.use('/api/autoreplies', requireAuth, autorepliesRouter);
+app.use('/api/billing', billingRouter);
 app.use('/api/admin', requireAuth, requireAdmin, adminRouter);
 
 if (fs.existsSync(DIST_DIR)) {
@@ -106,12 +109,16 @@ app.use((error, req, res, next) => {
   const status = isParseError ? 400 : error?.status || 500;
   const message = isParseError
     ? 'Body permintaan bukan JSON yang valid.'
-    : status >= 500
+    : status >= 500 && !error?.expose
       ? 'Terjadi kesalahan pada server.'
       : error.message;
 
   if (status >= 500) {
-    console.error('[tristan] Kesalahan server:', error);
+    if (error?.expose) {
+      console.warn(`[tristan] ${req.method} ${req.originalUrl} gagal: ${error.message}`);
+    } else {
+      console.error('[tristan] Kesalahan server:', error);
+    }
   }
 
   const isPublicApi = req.path === '/send' || req.path.startsWith('/send/') || req.path.startsWith('/api/v1');
@@ -133,12 +140,29 @@ const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`  ▸ API & dashboard : http://localhost:${PORT}`);
   console.log(`  ▸ Database        : ${path.resolve(process.env.DATA_DIR || './data')}/tristan.db`);
   console.log('');
+  try {
+    const expired = expireDuePlans();
+    if (expired) console.log(`[tristan] ${expired} paket kedaluwarsa diturunkan ke gratis.`);
+  } catch (error) {
+    console.error('[tristan] Gagal menyapu paket kedaluwarsa:', error);
+  }
   restoreSessions();
   startScheduler();
 });
 
+const planExpiryTimer = setInterval(() => {
+  try {
+    const expired = expireDuePlans();
+    if (expired) console.log(`[tristan] ${expired} paket kedaluwarsa diturunkan ke gratis.`);
+  } catch (error) {
+    console.error('[tristan] Gagal menyapu paket kedaluwarsa:', error);
+  }
+}, 60 * 60 * 1000);
+planExpiryTimer.unref();
+
 async function shutdown(signal) {
   console.log(`\n[tristan] Menerima ${signal}, menutup dengan rapi...`);
+  clearInterval(planExpiryTimer);
   stopScheduler();
   server.close();
   await shutdownSessions();

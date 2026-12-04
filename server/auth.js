@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import { db } from './db.js';
+import { expireUserPlan } from './billing.js';
 import { httpError } from './utils.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'tristan-whatsapp-gateway-dev-secret-change-me';
@@ -31,6 +32,7 @@ export function publicUser(user) {
     name: user.name,
     email: user.email,
     plan: user.plan,
+    plan_expires_at: user.plan_expires_at || null,
     is_admin: Boolean(user.is_admin),
     created_at: user.created_at,
   };
@@ -49,8 +51,9 @@ export function requireAuth(req, res, next) {
   if (!token) throw httpError(401, 'Silakan masuk terlebih dahulu.');
   try {
     const payload = jwt.verify(token, JWT_SECRET);
-    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(payload.sub);
-    if (!user) throw new Error('user not found');
+    const found = db.prepare('SELECT * FROM users WHERE id = ?').get(payload.sub);
+    if (!found) throw new Error('user not found');
+    const user = expireUserPlan(found);
     req.user = user;
     next();
   } catch {

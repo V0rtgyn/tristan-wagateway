@@ -32,6 +32,15 @@ export function httpError(status, message, fields) {
   return new HttpError(status, message, fields);
 }
 
+/**
+ * Tandai error agar pesannya tetap dikirim ke klien meskipun status 5xx.
+ * Dipakai untuk kegagalan pihak ketiga yang aman ditampilkan (mis. SUIPAY).
+ */
+export function exposeError(error) {
+  if (error && typeof error === 'object') error.expose = true;
+  return error;
+}
+
 export function assert(condition, status, message, fields) {
   if (!condition) throw httpError(status, message, fields);
 }

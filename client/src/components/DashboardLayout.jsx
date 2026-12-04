@@ -7,6 +7,7 @@ import {
   Bot,
   ChevronDown,
   Code2,
+  CreditCard,
   Crown,
   FileText,
   LayoutDashboard,
@@ -38,6 +39,7 @@ const navigation = [
     section: 'Utama',
     items: [
       { to: '/app', label: 'Ringkasan', icon: LayoutDashboard, end: true },
+      { to: '/app/billing', label: 'Paket & Pembayaran', icon: CreditCard },
       { to: '/app/devices', label: 'Perangkat', icon: Smartphone },
     ],
   },
@@ -71,6 +73,7 @@ const pageTitles = {
   '/app/contacts': 'Kontak',
   '/app/autoreply': 'Auto Reply',
   '/app/api': 'Dokumentasi API',
+  '/app/billing': 'Paket & Pembayaran',
   '/app/settings': 'Pengaturan',
 };
 

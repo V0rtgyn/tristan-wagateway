@@ -21,6 +21,7 @@ import Contacts from './pages/Contacts.jsx';
 import AutoReply from './pages/AutoReply.jsx';
 import ApiDocs from './pages/ApiDocs.jsx';
 import Settings from './pages/Settings.jsx';
+import Billing from './pages/Billing.jsx';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -104,6 +105,7 @@ export default function App() {
                 <Route path="contacts" element={<Contacts />} />
                 <Route path="autoreply" element={<AutoReply />} />
                 <Route path="api" element={<ApiDocs />} />
+                <Route path="billing" element={<Billing />} />
                 <Route path="settings" element={<Settings />} />
               </Route>
               <Route path="*" element={<NotFound />} />

@@ -20,7 +20,8 @@ Dibangun dengan **Node.js + Express 5**, **Baileys 7**, **SQLite (better-sqlite3
 - **Auto reply** — balas pesan masuk berdasarkan kata kunci (`contains`, `exact`, `starts_with`) per perangkat.
 - **Webhook realtime** — notifikasi `message.sent`, `message.failed`, `message.incoming`, dan event perangkat, ditandatangani HMAC-SHA256.
 - **API kompatibel Fonnte** — `POST /send` dengan header `Authorization: <token-perangkat>`.
-- **Panel Owner** — dashboard khusus pemilik platform untuk memantau seluruh pengguna, perangkat, lalu lintas pesan, kesehatan runtime, dan mengubah paket pengguna.
+- **Panel Owner** — dashboard khusus pemilik platform untuk memantau seluruh pengguna, perangkat, lalu lintas pesan, laporan keuangan, kesehatan runtime, dan mengubah paket pengguna.
+- **Paket & pembayaran** — checkout langganan Pro/Bisnis lewat SUIPAY (QRIS, Virtual Account, GoPay, OVO, DANA, ShopeePay, LinkAja), dengan masa aktif otomatis, perpanjangan, dan riwayat transaksi.
 - **Proteksi login** — Cloudflare Turnstile pada halaman masuk dan pendaftaran, dengan verifikasi token di server.
 - **Landing page & dashboard** — UI Bahasa Indonesia yang responsif, termasuk halaman dokumentasi API interaktif.
 - **Tema terang & gelap** — pilihan tampilan di landing page, halaman masuk, dashboard, dan Pengaturan. Preferensi disimpan di perangkat dan mengikuti tema sistem saat pertama kali dibuka.
@@ -100,6 +101,27 @@ Akses ini dilindungi di server: seluruh endpoint `/api/admin/*` menolak akun non
 OWNER_EMAIL=owner@tristan.center
 ```
 
+### Pembayaran SUIPAY
+
+Halaman **Paket & Pembayaran** (`/app/billing`) memakai [SUIPAY](https://suipay.space) untuk membeli atau memperpanjang paket **Pro** dan **Bisnis**. Durasi yang tersedia: 1, 3, 6, atau 12 bulan. Paket aktif otomatis setelah pembayaran dikonfirmasi.
+
+Aktifkan di `.env`:
+
+```bash
+SUIPAY_API_KEY=sui-api-key_...
+SUIPAY_WEBHOOK_SECRET=sui-webhook-key_...
+PUBLIC_URL=https://wagateway.tristan.center   # opsional jika reverse proxy sudah meneruskan host
+```
+
+- API key dan Webhook Signing Secret dibuat di **Dashboard SUIPAY → API Keys**. Jangan menaruh API key di frontend; seluruh request ke SUIPAY dilakukan server.
+- Server membuat Virtual Account/QRIS/e-wallet lewat `POST /payin`, lalu memverifikasi notifikasi di `POST /api/billing/webhook` dengan **SHA-256** dari seluruh field kecuali `sign`, diurutkan ascending, ditambah `&key=<SUIPAY_WEBHOOK_SECRET>`. Secret hanya tersimpan di server.
+- Webhook membalas `ok` agar SUIPAY tidak mengulang notifikasi. Status juga bisa dicek ulang dari tombol **Cek status** (`POST /api/billing/payments/:id/sync`), yang memakai endpoint `query-order`.
+- `PUBLIC_URL` dipakai untuk `callback_url` dan `return_url`. Bila kosong, server memakai header `X-Forwarded-Proto` dan `Host` dari reverse proxy.
+- Bila `SUIPAY_API_KEY` kosong, halaman tetap dapat dibuka tetapi checkout ditolak **503** dan UI menampilkan bahwa pembayaran online belum aktif.
+- Paket berbayar yang melewati `plan_expires_at` diturunkan otomatis ke **Gratis**. Penyapuan berjalan saat server start dan setiap jam; tanggal berakhir juga diperpanjang otomatis jika pengguna membayar paket yang sama sebelum masa aktif habis.
+
+Tabel `payments` menyimpan order, nominal, metode, status, dan respons SUIPAY. Perubahan paket tercatat di `plan_history` dengan sumber `payment` atau `expired`, sehingga laporan keuangan Panel Owner ikut menghitung pendapatan.
+
 ### Cloudflare Turnstile
 
 Isi `TURNSTILE_SITE_KEY` dan `TURNSTILE_SECRET_KEY` di `.env` untuk mengaktifkan proteksi bot pada halaman masuk dan pendaftaran. Buat widget **Managed** di dashboard Cloudflare Turnstile, lalu tambahkan domain aplikasi (misalnya `wagateway.tristan.center`, `localhost`, dan `127.0.0.1`).
@@ -131,6 +153,10 @@ Tombol tema tersedia di navbar landing page, halaman masuk/daftar, header dashbo
 | `TRUST_PROXY` | `false` | Set `true` jika berada di belakang reverse proxy. |
 | `TURNSTILE_SITE_KEY` | — | Site key Cloudflare Turnstile (publik). |
 | `TURNSTILE_SECRET_KEY` | — | Secret key Cloudflare Turnstile (server saja). |
+| `SUIPAY_API_KEY` | — | API key SUIPAY untuk membuat pembayaran (server saja). |
+| `SUIPAY_WEBHOOK_SECRET` | — | Webhook Signing Secret SUIPAY untuk verifikasi notifikasi. |
+| `SUIPAY_BASE_URL` | `https://api.suipay.space/api/merchant` | Base URL API SUIPAY. |
+| `PUBLIC_URL` | dari request | URL publik untuk `callback_url` dan `return_url` pembayaran. |
 | `BAILEYS_LOG` | `silent` | Level log Baileys: `silent`, `error`, `warn`, `info`, `debug`. |
 
 ---
@@ -227,8 +253,11 @@ Contoh payload:
 │       ├── lib/            # API client & helper format
 │       └── pages/          # Landing, auth, dan seluruh halaman dashboard
 ├── server/                 # Backend Express
-│   ├── routes/             # Auth, devices, messages, campaigns, dll.
+│   ├── routes/             # Auth, devices, messages, campaigns, billing, dll.
 │   ├── db.js               # Skema SQLite + seed demo
+│   ├── billing.js          # Aktivasi paket, sinkronisasi & kedaluwarsa
+│   ├── plans.js            # Katalog paket & metode pembayaran
+│   ├── suipay.js           # Client SUIPAY + verifikasi webhook
 │   ├── devices.js          # Manajemen koneksi Baileys
 │   ├── messaging.js        # Pipeline kirim, scheduler, auto-reply
 │   └── index.js            # Entrypoint server
