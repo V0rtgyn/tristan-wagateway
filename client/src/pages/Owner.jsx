@@ -51,6 +51,7 @@ import {
   formatDateTime,
   formatNumber,
   formatPhone,
+  PLAN_ORDER,
   planMeta,
   relativeTime,
   statusMeta,
@@ -69,16 +70,20 @@ import {
   useToast,
 } from '../components/ui.jsx';
 
-const PLAN_OPTIONS = ['free', 'pro', 'business'];
+const PLAN_OPTIONS = PLAN_ORDER;
 const PLAN_TONE = {
   free: 'bg-ink-50 text-ink-600',
+  starter: 'bg-emerald-50 text-emerald-700',
   pro: 'bg-sky-50 text-sky-700',
   business: 'bg-amber-50 text-amber-700',
+  enterprise: 'bg-violet-50 text-violet-700',
 };
 const PLAN_BAR = {
   free: 'bg-ink-400',
+  starter: 'bg-emerald-500',
   pro: 'bg-sky-500',
   business: 'bg-amber-500',
+  enterprise: 'bg-violet-500',
 };
 const PLAN_SOURCE = {
   admin: 'Diubah owner',
@@ -1688,7 +1693,7 @@ export default function Owner() {
           </div>
           <div className="space-y-3.5 p-5">
             {loadingOverview
-              ? [0, 1, 2].map((row) => <Skeleton key={row} className="h-9 rounded-lg" />)
+              ? PLAN_OPTIONS.map((plan) => <Skeleton key={plan} className="h-9 rounded-lg" />)
               : plans.map((item) => {
                   const meta = planMeta(item.plan);
                   const percent = planTotal ? Math.round((item.count / planTotal) * 100) : 0;

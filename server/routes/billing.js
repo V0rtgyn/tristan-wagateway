@@ -18,6 +18,7 @@ import {
   PLAN_MONTHS,
   getPayMethod,
   getPlan,
+  planRank,
   publicPlans,
   resolveBankCode,
 } from '../plans.js';
@@ -188,11 +189,12 @@ router.post('/checkout', checkoutLimiter, requireAuth, async (req, res) => {
   }
 
   const plan = getPlan(req.body?.plan);
-  assert(plan && plan.purchasable, 400, 'Paket tidak valid.', { plan: 'Pilih paket Pro atau Bisnis.' });
+  assert(plan && plan.purchasable, 400, 'Paket tidak valid.', {
+    plan: 'Pilih salah satu paket berbayar yang tersedia.',
+  });
 
-  const PLAN_RANK = { free: 0, pro: 1, business: 2 };
   assert(
-    (PLAN_RANK[plan.id] ?? 0) >= (PLAN_RANK[req.user.plan] ?? 0),
+    planRank(plan.id) >= planRank(req.user.plan),
     400,
     'Paket yang dipilih lebih rendah dari paket aktif Anda.',
     { plan: 'Pilih paket yang setara atau lebih tinggi.' },

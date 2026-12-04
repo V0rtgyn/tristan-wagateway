@@ -15,6 +15,25 @@ export const PLAN_CATALOG = [
     description: 'Untuk mencoba dan kebutuhan personal.',
     features: ['1 perangkat WhatsApp', '500 pesan per bulan', 'Dashboard & API lengkap', 'Webhook standar'],
     purchasable: false,
+    rank: 0,
+  },
+  {
+    id: 'starter',
+    name: 'Starter',
+    price: 39000,
+    message_limit: 3000,
+    device_limit: 2,
+    description: 'Untuk personal, freelancer, dan UMKM yang baru mulai.',
+    features: [
+      '2 perangkat WhatsApp',
+      '3.000 pesan per bulan',
+      'Dashboard & API lengkap',
+      'Siaran massal & penjadwalan',
+      'Webhook standar',
+      'Dukungan email',
+    ],
+    purchasable: true,
+    rank: 1,
   },
   {
     id: 'pro',
@@ -32,6 +51,7 @@ export const PLAN_CATALOG = [
       'Dukungan prioritas',
     ],
     purchasable: true,
+    rank: 2,
   },
   {
     id: 'business',
@@ -49,6 +69,25 @@ export const PLAN_CATALOG = [
       'Pendampingan integrasi',
     ],
     purchasable: true,
+    rank: 3,
+  },
+  {
+    id: 'enterprise',
+    name: 'Enterprise',
+    price: 999000,
+    message_limit: 5000000,
+    device_limit: 25,
+    description: 'Untuk korporat, agency, dan operasional multi-cabang.',
+    features: [
+      '25 perangkat WhatsApp',
+      '5.000.000 pesan per bulan',
+      'Semua fitur Bisnis',
+      'Prioritas tertinggi antrean pengiriman',
+      'Pendampingan integrasi dedicated',
+      'Dukungan prioritas 24/7',
+    ],
+    purchasable: true,
+    rank: 4,
   },
 ];
 
@@ -65,6 +104,11 @@ export function getPlan(planId) {
 
 export function isPaidPlan(planId) {
   return PAID_PLAN_IDS.includes(String(planId || '').trim());
+}
+
+/** Peringkat paket mengikuti urutan katalog: free < starter < pro < bisnis < enterprise. */
+export function planRank(planId) {
+  return getPlan(planId)?.rank ?? 0;
 }
 
 export function publicPlans() {

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { db, recordPlanHistory } from './db.js';
-import { getPlan, isPaidPlan, paymentMethodLabel } from './plans.js';
+import { PAID_PLAN_IDS, getPlan, isPaidPlan, paymentMethodLabel } from './plans.js';
 import { queryOrder } from './suipay.js';
 import { nowIso, safeJson } from './utils.js';
 
@@ -217,14 +217,15 @@ export async function syncPayment(payment) {
  */
 export function expireDuePlans(now = new Date()) {
   const cutoff = now.toISOString();
+  const paidPlanFilter = PAID_PLAN_IDS.map(() => '?').join(', ');
   const rows = db
     .prepare(`
       SELECT id, plan FROM users
-      WHERE plan IN ('pro', 'business')
+      WHERE plan IN (${paidPlanFilter})
         AND plan_expires_at IS NOT NULL
         AND plan_expires_at < ?
     `)
-    .all(cutoff);
+    .all(...PAID_PLAN_IDS, cutoff);
 
   if (!rows.length) return 0;
 

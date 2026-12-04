@@ -22,7 +22,16 @@ import {
   Zap,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
-import { cn, formatCurrency, formatDate, formatDateTime, formatNumber, planMeta, statusMeta } from '../lib/format.js';
+import {
+  cn,
+  formatCurrency,
+  formatDate,
+  formatDateTime,
+  formatNumber,
+  planMeta,
+  planRank,
+  statusMeta,
+} from '../lib/format.js';
 import {
   Badge,
   Button,
@@ -408,6 +417,9 @@ export default function Billing() {
   const payments = paymentsQuery.data?.items || [];
   const currentPlan = planMeta(user?.plan);
   const currentPlanMeta = config?.plans?.find((plan) => plan.id === user?.plan);
+  const userPlanRank = planRank(user?.plan);
+  const highestPlanRank = plans.reduce((highest, plan) => Math.max(highest, planRank(plan.id)), 0);
+  const atHighestPlan = userPlanRank > 0 && userPlanRank >= highestPlanRank;
 
   const paymentQuery = useQuery({
     queryKey: ['billing', 'payment', payment?.id],
@@ -509,9 +521,10 @@ export default function Billing() {
       <div className="space-y-4">
         <Skeleton className="h-9 w-64" />
         <Skeleton className="h-32 rounded-2xl" />
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Skeleton className="h-72 rounded-2xl" />
-          <Skeleton className="h-72 rounded-2xl" />
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {[0, 1, 2, 3, 4].map((row) => (
+            <Skeleton key={row} className="h-72 rounded-2xl" />
+          ))}
         </div>
       </div>
     );
@@ -584,7 +597,7 @@ export default function Billing() {
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {user?.plan === 'business' ? (
+            {atHighestPlan ? (
               <Badge className="bg-white/10 text-amber-200 ring-white/15" dot="bg-amber-300">
                 <Crown className="h-3 w-3" /> Paket tertinggi
               </Badge>
@@ -611,9 +624,10 @@ export default function Billing() {
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {plans.map((plan) => {
           const active = user?.plan === plan.id;
+          const lowerPlan = planRank(plan.id) < userPlanRank;
           return (
             <Card key={plan.id} className={cn('relative overflow-hidden p-5', active && 'ring-2 ring-brand-500/20')}>
               {active ? (
@@ -623,7 +637,11 @@ export default function Billing() {
               ) : null}
               <div className="flex items-center gap-2.5">
                 <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-100">
-                  {plan.id === 'business' ? <Crown className="h-4 w-4" /> : <CreditCard className="h-4 w-4" />}
+                  {plan.id === 'business' || plan.id === 'enterprise' ? (
+                    <Crown className="h-4 w-4" />
+                  ) : (
+                    <CreditCard className="h-4 w-4" />
+                  )}
                 </span>
                 <div>
                   <p className="text-[14px] font-bold text-ink-900">{plan.name}</p>
@@ -650,12 +668,12 @@ export default function Billing() {
                 variant={active ? 'outline' : 'brand'}
                 className="mt-5 w-full"
                 onClick={() => openCheckout(plan)}
-                disabled={!checkoutEnabled || (user?.plan === 'business' && plan.id === 'pro')}
+                disabled={!checkoutEnabled || lowerPlan}
                 rightIcon={ArrowRight}
               >
                 {active
                   ? 'Perpanjang paket'
-                  : user?.plan === 'business' && plan.id === 'pro'
+                  : lowerPlan
                     ? 'Paket lebih rendah'
                     : `Pilih ${plan.name}`}
               </Button>

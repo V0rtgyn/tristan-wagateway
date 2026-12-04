@@ -5,12 +5,13 @@ import path from 'node:path';
 import { db, recordPlanHistory } from '../db.js';
 import { publicUser } from '../auth.js';
 import { countConnected } from '../devices.js';
-import { PLAN_CATALOG, isPaidPlan, paymentMethodLabel } from '../plans.js';
+import { PAID_PLAN_IDS, PLAN_CATALOG, isPaidPlan, paymentMethodLabel } from '../plans.js';
 import { assert, clampInt, httpError } from '../utils.js';
 
 const router = express.Router();
 
-const PLANS = ['free', 'pro', 'business'];
+const PLANS = PLAN_CATALOG.map((plan) => plan.id);
+const PAID_PLAN_FILTER = PAID_PLAN_IDS.map(() => '?').join(', ');
 const MESSAGE_STATUSES = [
   'scheduled',
   'sending',
@@ -39,7 +40,7 @@ function getFinance(now = new Date()) {
     .prepare(`
       SELECT
         CASE
-          WHEN plan IN ('pro', 'business') AND plan_expires_at IS NOT NULL AND plan_expires_at <= ?
+          WHEN plan IN (${PAID_PLAN_FILTER}) AND plan_expires_at IS NOT NULL AND plan_expires_at <= ?
             THEN 'free'
           ELSE plan
         END AS plan,
@@ -48,14 +49,14 @@ function getFinance(now = new Date()) {
       WHERE is_admin = 0 AND is_demo = 0
       GROUP BY 1
     `)
-    .all(nowIso);
+    .all(...PAID_PLAN_IDS, nowIso);
   const counts = Object.fromEntries(PLANS.map((plan) => [plan, 0]));
   for (const row of rows) {
     if (counts[row.plan] !== undefined) counts[row.plan] = row.count;
   }
 
   const customers = PLANS.reduce((sum, plan) => sum + counts[plan], 0);
-  const paying = counts.pro + counts.business;
+  const paying = PAID_PLAN_IDS.reduce((sum, plan) => sum + counts[plan], 0);
   const mrr = PLANS.reduce((sum, plan) => sum + counts[plan] * planPrice(plan), 0);
   const byPlan = PLANS.map((plan) => ({
     plan,

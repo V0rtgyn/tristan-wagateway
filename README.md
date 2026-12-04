@@ -21,7 +21,7 @@ Dibangun dengan **Node.js + Express 5**, **Baileys 7**, **SQLite (better-sqlite3
 - **Webhook realtime** — notifikasi `message.sent`, `message.failed`, `message.incoming`, dan event perangkat, ditandatangani HMAC-SHA256.
 - **API kompatibel Fonnte** — `POST /send` dengan header `Authorization: <token-perangkat>`.
 - **Panel Owner** — dashboard khusus pemilik platform untuk memantau seluruh pengguna, perangkat, lalu lintas pesan, laporan keuangan, kesehatan runtime, dan mengubah paket pengguna.
-- **Paket & pembayaran** — checkout langganan Pro/Bisnis lewat SUIPAY (QRIS, Virtual Account, GoPay, OVO, DANA, ShopeePay, LinkAja), dengan masa aktif otomatis, perpanjangan, dan riwayat transaksi.
+- **Paket & pembayaran** — checkout langganan Starter, Pro, Bisnis, dan Enterprise lewat SUIPAY (QRIS, Virtual Account, GoPay, OVO, DANA, ShopeePay, LinkAja), dengan masa aktif otomatis, perpanjangan, dan riwayat transaksi.
 - **Proteksi login** — Cloudflare Turnstile pada halaman masuk dan pendaftaran, dengan verifikasi token di server.
 - **Landing page & dashboard** — UI Bahasa Indonesia yang responsif, termasuk halaman dokumentasi API interaktif.
 - **Tema terang & gelap** — pilihan tampilan di landing page, halaman masuk, dashboard, dan Pengaturan. Preferensi disimpan di perangkat dan mengikuti tema sistem saat pertama kali dibuka.
@@ -103,7 +103,17 @@ OWNER_EMAIL=owner@tristan.center
 
 ### Pembayaran SUIPAY
 
-Halaman **Paket & Pembayaran** (`/app/billing`) memakai [SUIPAY](https://suipay.space) untuk membeli atau memperpanjang paket **Pro** dan **Bisnis**. Durasi yang tersedia: 1, 3, 6, atau 12 bulan. Paket aktif otomatis setelah pembayaran dikonfirmasi.
+Halaman **Paket & Pembayaran** (`/app/billing`) memakai [SUIPAY](https://suipay.space) untuk membeli atau memperpanjang paket berbayar. Katalognya mencakup seluruh segmen konsumen:
+
+| Paket | Harga/bulan | Pesan/bulan | Perangkat | Segmen |
+| --- | ---: | ---: | ---: | --- |
+| Gratis | Rp0 | 500 | 1 | Mencoba / personal |
+| Starter | Rp39.000 | 3.000 | 2 | Freelancer & UMKM baru |
+| Pro | Rp99.000 | 10.000 | 3 | Bisnis yang tumbuh |
+| Bisnis | Rp299.000 | 1.000.000 | 10 | Operasional volume tinggi |
+| Enterprise | Rp999.000 | 5.000.000 | 25 | Korporat & agency multi-cabang |
+
+Durasi yang tersedia: 1, 3, 6, atau 12 bulan. Paket aktif otomatis setelah pembayaran dikonfirmasi. Checkout menolak paket yang lebih rendah dari paket aktif; paket yang sama diperpanjang, paket lebih tinggi melakukan upgrade.
 
 Aktifkan di `.env`:
 

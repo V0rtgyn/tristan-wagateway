@@ -241,6 +241,13 @@ export function matchTypeLabel(type) {
   );
 }
 
+export const PLAN_ORDER = ['free', 'starter', 'pro', 'business', 'enterprise'];
+
+export function planRank(plan) {
+  const index = PLAN_ORDER.indexOf(String(plan || '').trim());
+  return index === -1 ? 0 : index;
+}
+
 export function planMeta(plan) {
   const map = {
     free: {
@@ -249,6 +256,13 @@ export function planMeta(plan) {
       messageLimit: 500,
       deviceLimit: 1,
       description: 'Untuk mencoba dan kebutuhan personal.',
+    },
+    starter: {
+      name: 'Starter',
+      price: 'Rp39.000',
+      messageLimit: 3000,
+      deviceLimit: 2,
+      description: 'Untuk personal, freelancer, dan UMKM yang baru mulai.',
     },
     pro: {
       name: 'Pro',
@@ -263,6 +277,13 @@ export function planMeta(plan) {
       messageLimit: 1000000,
       deviceLimit: 10,
       description: 'Untuk tim dengan volume tinggi.',
+    },
+    enterprise: {
+      name: 'Enterprise',
+      price: 'Rp999.000',
+      messageLimit: 5000000,
+      deviceLimit: 25,
+      description: 'Untuk korporat, agency, dan operasional multi-cabang.',
     },
   };
   return map[plan] || map.free;

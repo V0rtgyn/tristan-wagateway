@@ -115,6 +115,22 @@ const plans = [
     highlight: false,
   },
   {
+    name: 'Starter',
+    price: 'Rp39rb',
+    suffix: '/ bulan',
+    description: 'Untuk personal, freelancer, dan UMKM yang baru mulai.',
+    features: [
+      '2 perangkat WhatsApp',
+      '3.000 pesan per bulan',
+      'Dashboard & API lengkap',
+      'Siaran massal & penjadwalan',
+      'Webhook standar',
+      'Dukungan email',
+    ],
+    cta: 'Mulai starter',
+    highlight: false,
+  },
+  {
     name: 'Pro',
     price: 'Rp99rb',
     suffix: '/ bulan',
@@ -137,13 +153,29 @@ const plans = [
     description: 'Untuk operasional dengan volume tinggi.',
     features: [
       '10 perangkat WhatsApp',
-      '100.000 pesan per bulan',
+      '1.000.000 pesan per bulan',
       'Semua fitur Pro',
       'Kuota siaran lebih besar',
       'Prioritas antrean pengiriman',
       'Pendampingan integrasi',
     ],
     cta: 'Hubungi sales',
+    highlight: false,
+  },
+  {
+    name: 'Enterprise',
+    price: 'Rp999rb',
+    suffix: '/ bulan',
+    description: 'Untuk korporat, agency, dan operasional multi-cabang.',
+    features: [
+      '25 perangkat WhatsApp',
+      '5.000.000 pesan per bulan',
+      'Semua fitur Bisnis',
+      'Prioritas tertinggi antrean',
+      'Pendampingan integrasi dedicated',
+      'Dukungan prioritas 24/7',
+    ],
+    cta: 'Mulai enterprise',
     highlight: false,
   },
 ];
@@ -752,7 +784,7 @@ export default function Landing() {
             </p>
           </div>
 
-          <div className="mx-auto mt-12 grid max-w-5xl gap-5 lg:grid-cols-3">
+          <div className="mx-auto mt-12 grid max-w-7xl gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             {plans.map((plan) => (
               <div
                 key={plan.name}
