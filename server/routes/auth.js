@@ -1,7 +1,7 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import rateLimit from 'express-rate-limit';
-import { db } from '../db.js';
+import { db, recordPlanHistory } from '../db.js';
 import {
   clearAuthCookie,
   publicUser,
@@ -67,6 +67,11 @@ router.post('/register', registerLimiter, async (req, res) => {
     'sapaan',
     createdAt,
   );
+
+  recordPlanHistory(id, null, isOwner ? 'business' : 'free', {
+    source: isOwner ? 'owner' : 'signup',
+    createdAt,
+  });
 
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
   setAuthCookie(res, signToken(user));

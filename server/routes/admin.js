@@ -2,9 +2,10 @@ import express from 'express';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { db } from '../db.js';
+import { db, recordPlanHistory } from '../db.js';
 import { publicUser } from '../auth.js';
 import { countConnected } from '../devices.js';
+import { PLAN_CATALOG, isPaidPlan, paymentMethodLabel } from '../plans.js';
 import { assert, clampInt, httpError } from '../utils.js';
 
 const router = express.Router();
@@ -23,6 +24,175 @@ const MESSAGE_STATUSES = [
 ];
 
 const count = (sql, ...params) => db.prepare(sql).get(...params).count || 0;
+
+const PLAN_PRICING = Object.fromEntries(PLAN_CATALOG.map((plan) => [plan.id, plan.price]));
+
+const planPrice = (plan) => PLAN_PRICING[plan] || 0;
+
+function getFinance(now = new Date()) {
+  const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
+  const nowIso = now.toISOString();
+
+  // Akun owner dan demo tidak dihitung. Paket berbayar yang sudah kedaluwarsa
+  // tetapi belum disapu oleh scheduler diperlakukan sebagai paket gratis.
+  const rows = db
+    .prepare(`
+      SELECT
+        CASE
+          WHEN plan IN ('pro', 'business') AND plan_expires_at IS NOT NULL AND plan_expires_at <= ?
+            THEN 'free'
+          ELSE plan
+        END AS plan,
+        COUNT(*) AS count
+      FROM users
+      WHERE is_admin = 0 AND is_demo = 0
+      GROUP BY 1
+    `)
+    .all(nowIso);
+  const counts = Object.fromEntries(PLANS.map((plan) => [plan, 0]));
+  for (const row of rows) {
+    if (counts[row.plan] !== undefined) counts[row.plan] = row.count;
+  }
+
+  const customers = PLANS.reduce((sum, plan) => sum + counts[plan], 0);
+  const paying = counts.pro + counts.business;
+  const mrr = PLANS.reduce((sum, plan) => sum + counts[plan] * planPrice(plan), 0);
+  const byPlan = PLANS.map((plan) => ({
+    plan,
+    price: planPrice(plan),
+    customers: counts[plan],
+    mrr: counts[plan] * planPrice(plan),
+    share: mrr ? Math.round(((counts[plan] * planPrice(plan)) / mrr) * 1000) / 10 : 0,
+  }));
+
+  const changes30d = db
+    .prepare(`
+      SELECT ph.from_plan, ph.to_plan
+      FROM plan_history ph
+      JOIN users u ON u.id = ph.user_id
+      WHERE u.is_admin = 0 AND u.is_demo = 0 AND ph.created_at >= ?
+    `)
+    .all(thirtyDaysAgo);
+
+  let upgrades = 0;
+  let downgrades = 0;
+  let newPaid = 0;
+  let churned = 0;
+  let netMrr = 0;
+  for (const change of changes30d) {
+    const delta = planPrice(change.to_plan) - planPrice(change.from_plan);
+    netMrr += delta;
+    const wasPaying = isPaidPlan(change.from_plan);
+    const nowPaying = isPaidPlan(change.to_plan);
+    if (wasPaying && !nowPaying) churned += 1;
+    if (!wasPaying && nowPaying) newPaid += 1;
+    if (delta > 0) upgrades += 1;
+    if (delta < 0) downgrades += 1;
+  }
+
+  const recentChanges = db
+    .prepare(`
+      SELECT ph.id, ph.from_plan, ph.to_plan, ph.source, ph.created_at,
+        u.name AS user_name, u.email AS user_email
+      FROM plan_history ph
+      JOIN users u ON u.id = ph.user_id
+      WHERE u.is_admin = 0 AND u.is_demo = 0
+      ORDER BY ph.created_at DESC, ph.rowid DESC
+      LIMIT 8
+    `)
+    .all();
+
+  const payments = db
+    .prepare(`
+      SELECT
+        COALESCE(SUM(CASE WHEN p.status = 'success' THEN p.amount ELSE 0 END), 0) AS gross_total,
+        COALESCE(SUM(CASE WHEN p.status = 'success' THEN COALESCE(p.net_amount, p.amount) ELSE 0 END), 0) AS net_total,
+        COALESCE(SUM(CASE WHEN p.status = 'success' AND COALESCE(p.paid_at, p.updated_at, p.created_at) >= ? THEN p.amount ELSE 0 END), 0) AS gross_30d,
+        COALESCE(SUM(CASE WHEN p.status = 'success' AND COALESCE(p.paid_at, p.updated_at, p.created_at) >= ? THEN COALESCE(p.net_amount, p.amount) ELSE 0 END), 0) AS net_30d,
+        COALESCE(SUM(CASE WHEN p.status = 'success' THEN COALESCE(p.fee, 0) ELSE 0 END), 0) AS fees_total,
+        COUNT(*) AS payments_total,
+        COALESCE(SUM(CASE WHEN p.status = 'success' THEN 1 ELSE 0 END), 0) AS payments_success,
+        COALESCE(SUM(CASE WHEN p.status IN ('pending', 'processing') THEN 1 ELSE 0 END), 0) AS payments_pending,
+        COALESCE(SUM(CASE WHEN p.status = 'failed' THEN 1 ELSE 0 END), 0) AS payments_failed,
+        COALESCE(SUM(CASE WHEN p.status IN ('pending', 'processing') THEN p.amount ELSE 0 END), 0) AS pending_amount
+      FROM payments p
+      JOIN users u ON u.id = p.user_id
+      WHERE u.is_admin = 0 AND u.is_demo = 0
+    `)
+    .get(thirtyDaysAgo, thirtyDaysAgo);
+
+  const recentPayments = db
+    .prepare(`
+      SELECT p.id, p.order_id, p.plan, p.months, p.amount, p.fee, p.net_amount,
+        p.pay_method, p.bank_code, p.status, p.paid_at, p.created_at,
+        u.name AS user_name, u.email AS user_email
+      FROM payments p
+      JOIN users u ON u.id = p.user_id
+      WHERE u.is_admin = 0 AND u.is_demo = 0
+      ORDER BY COALESCE(p.paid_at, p.created_at) DESC, p.rowid DESC
+      LIMIT 8
+    `)
+    .all()
+    .map((payment) => ({
+      ...payment,
+      pay_method_label: paymentMethodLabel(payment.pay_method, payment.bank_code),
+    }));
+
+  const trendStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1)).toISOString();
+  const revenueRows = db
+    .prepare(`
+      SELECT substr(COALESCE(p.paid_at, p.created_at), 1, 7) AS month,
+        SUM(p.amount) AS gross,
+        SUM(COALESCE(p.net_amount, p.amount)) AS net
+      FROM payments p
+      JOIN users u ON u.id = p.user_id
+      WHERE p.status = 'success' AND u.is_admin = 0 AND u.is_demo = 0
+        AND COALESCE(p.paid_at, p.created_at) >= ?
+      GROUP BY month
+    `)
+    .all(trendStart);
+  const revenueMap = new Map(revenueRows.map((row) => [row.month, row]));
+  const revenueTrend = [];
+  for (let offset = 5; offset >= 0; offset -= 1) {
+    const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - offset, 1))
+      .toISOString()
+      .slice(0, 7);
+    const row = revenueMap.get(month);
+    revenueTrend.push({ month, gross: row?.gross || 0, net: row?.net || 0 });
+  }
+
+  return {
+    mrr,
+    arr: mrr * 12,
+    arpu: paying ? Math.round(mrr / paying) : 0,
+    customers,
+    paying,
+    free: counts.free,
+    by_plan: byPlan,
+    revenue: {
+      gross_30d: payments.gross_30d,
+      net_30d: payments.net_30d,
+      gross_total: payments.gross_total,
+      net_total: payments.net_total,
+      fees_total: payments.fees_total,
+      pending_amount: payments.pending_amount,
+      total: payments.payments_total,
+      success: payments.payments_success,
+      pending: payments.payments_pending,
+      failed: payments.payments_failed,
+    },
+    revenue_trend: revenueTrend,
+    recent_payments: recentPayments,
+    recent_changes: recentChanges,
+    changes_30d: {
+      upgrades,
+      downgrades,
+      new_paid: newPaid,
+      churned,
+      net_mrr: netMrr,
+    },
+  };
+}
 
 function getDbSize() {
   const dataDir = path.resolve(process.env.DATA_DIR || './data');
@@ -136,7 +306,7 @@ router.get('/overview', (req, res) => {
 
   const recentUsers = db
     .prepare(`
-      SELECT u.id, u.name, u.email, u.plan, u.is_admin, u.created_at,
+      SELECT u.id, u.name, u.email, u.plan, u.is_admin, u.is_demo, u.plan_expires_at, u.created_at,
         (SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id) AS devices_total,
         (SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id AND d.status = 'connected') AS devices_connected
       FROM users u
@@ -196,6 +366,7 @@ router.get('/overview', (req, res) => {
       },
       chart,
       plans,
+      finance: getFinance(now),
       top_users: topUsers,
       recent_users: recentUsers,
       recent_messages: recentMessages,
@@ -231,7 +402,7 @@ router.get('/users', (req, res) => {
 
   const items = db
     .prepare(`
-      SELECT u.id, u.name, u.email, u.plan, u.is_admin, u.created_at,
+      SELECT u.id, u.name, u.email, u.plan, u.is_admin, u.is_demo, u.plan_expires_at, u.created_at,
         (SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id) AS devices_total,
         (SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id AND d.status = 'connected') AS devices_connected,
         (SELECT COUNT(*) FROM messages m
@@ -267,8 +438,18 @@ router.patch('/users/:id', (req, res) => {
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
   if (!user) throw httpError(404, 'Pengguna tidak ditemukan.');
 
-  db.prepare('UPDATE users SET plan = ? WHERE id = ?').run(plan, user.id);
-  res.json({ ok: true, data: { user: publicUser({ ...user, plan }) } });
+  if (plan !== user.plan) {
+    db.transaction(() => {
+      // Perubahan manual oleh owner tidak memiliki masa berlaku. Hapus tanggal
+      // kedaluwarsa agar paket tidak langsung diturunkan oleh penyapu otomatis.
+      db.prepare('UPDATE users SET plan = ?, plan_expires_at = NULL WHERE id = ?').run(plan, user.id);
+      recordPlanHistory(user.id, user.plan, plan, {
+        source: 'admin',
+        changedBy: req.user?.id || null,
+      });
+    })();
+  }
+  res.json({ ok: true, data: { user: publicUser({ ...user, plan, plan_expires_at: null }) } });
 });
 
 router.get('/devices', (req, res) => {

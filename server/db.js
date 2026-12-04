@@ -19,6 +19,7 @@ db.exec(`
     password_hash TEXT NOT NULL,
     plan TEXT NOT NULL DEFAULT 'free',
     is_admin INTEGER NOT NULL DEFAULT 0,
+    is_demo INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
   );
 
@@ -100,6 +101,46 @@ db.exec(`
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
   );
 
+  CREATE TABLE IF NOT EXISTS plan_history (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    from_plan TEXT,
+    to_plan TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'system',
+    changed_by TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS payments (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    order_id TEXT NOT NULL UNIQUE,
+    plan TEXT NOT NULL,
+    months INTEGER NOT NULL DEFAULT 1,
+    amount INTEGER NOT NULL,
+    fee INTEGER NOT NULL DEFAULT 0,
+    net_amount INTEGER,
+    currency TEXT NOT NULL DEFAULT 'IDR',
+    pay_method TEXT NOT NULL,
+    bank_code TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    suipay_status TEXT,
+    order_status INTEGER,
+    transaction_id TEXT,
+    merchant_order_id TEXT,
+    qris_content TEXT,
+    payment_link TEXT,
+    actions TEXT,
+    customer_name TEXT,
+    customer_email TEXT,
+    customer_phone TEXT,
+    paid_at TEXT,
+    notes TEXT,
+    raw_response TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+  );
+
   CREATE INDEX IF NOT EXISTS idx_messages_user_created ON messages(user_id, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_messages_device_created ON messages(device_id, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_messages_status_schedule ON messages(status, scheduled_at);
@@ -108,12 +149,23 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_campaigns_user ON campaigns(user_id, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_contacts_user ON contacts(user_id, name);
   CREATE INDEX IF NOT EXISTS idx_autoreplies_device ON auto_replies(device_id);
+  CREATE INDEX IF NOT EXISTS idx_plan_history_user ON plan_history(user_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_plan_history_created ON plan_history(created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_payments_user_created ON payments(user_id, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status, created_at DESC);
 `);
 
 // Migrasi ringan untuk database lama yang belum memiliki kolom admin.
 const userColumns = db.prepare('PRAGMA table_info(users)').all();
 if (!userColumns.some((column) => column.name === 'is_admin')) {
   db.exec('ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0');
+}
+if (!userColumns.some((column) => column.name === 'is_demo')) {
+  db.exec('ALTER TABLE users ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0');
+}
+db.prepare("UPDATE users SET is_demo = 1 WHERE id = 'usr_demo_tristan'").run();
+if (!userColumns.some((column) => column.name === 'plan_expires_at')) {
+  db.exec('ALTER TABLE users ADD COLUMN plan_expires_at TEXT');
 }
 
 // Pemilik platform ditentukan lewat OWNER_EMAIL dan otomatis dipromosikan.
@@ -129,6 +181,60 @@ const demoSeeded = db.prepare('SELECT COUNT(*) AS count FROM users').get().count
 
 if (!demoSeeded && process.env.SEED_DEMO !== 'false') {
   seedDemo();
+}
+
+// Akun demo bawaan tidak dihitung sebagai pelanggan pada laporan keuangan.
+db.prepare("UPDATE users SET is_demo = 1 WHERE id = 'usr_demo_tristan'").run();
+
+// Riwayat paket dipakai untuk laporan keuangan owner. Database lama belum
+// memiliki catatan perubahan, jadi paket saat ini dicatat sebagai titik awal.
+function ensurePlanHistory() {
+  const users = db
+    .prepare(`
+      SELECT u.id, u.plan, u.is_admin, u.created_at
+      FROM users u
+      WHERE NOT EXISTS (SELECT 1 FROM plan_history ph WHERE ph.user_id = u.id)
+    `)
+    .all();
+  if (!users.length) return;
+
+  const insert = db.prepare(`
+    INSERT INTO plan_history (id, user_id, from_plan, to_plan, source, changed_by, created_at)
+    VALUES (?, ?, NULL, ?, ?, NULL, ?)
+  `);
+  db.transaction(() => {
+    for (const user of users) {
+      insert.run(
+        uid('plh'),
+        user.id,
+        user.plan,
+        user.is_admin ? 'owner' : 'awal',
+        user.created_at,
+      );
+    }
+  })();
+}
+
+ensurePlanHistory();
+
+export function recordPlanHistory(
+  userId,
+  fromPlan,
+  toPlan,
+  { source = 'system', changedBy = null, createdAt = null } = {},
+) {
+  db.prepare(`
+    INSERT INTO plan_history (id, user_id, from_plan, to_plan, source, changed_by, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    uid('plh'),
+    userId,
+    fromPlan || null,
+    toPlan,
+    source,
+    changedBy,
+    createdAt || new Date().toISOString(),
+  );
 }
 
 function seedDemo() {

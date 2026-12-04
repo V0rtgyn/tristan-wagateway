@@ -6,6 +6,32 @@ export function formatNumber(value) {
   return new Intl.NumberFormat('id-ID').format(Number(value) || 0);
 }
 
+const CURRENCY_FORMAT = new Intl.NumberFormat('id-ID', {
+  style: 'currency',
+  currency: 'IDR',
+  maximumFractionDigits: 0,
+});
+
+export function formatCurrency(value) {
+  return CURRENCY_FORMAT.format(Number(value) || 0);
+}
+
+export function formatCurrencyShort(value) {
+  const amount = Number(value) || 0;
+  const sign = amount < 0 ? '-' : '';
+  const abs = Math.abs(amount);
+  if (abs >= 1_000_000_000) {
+    return `${sign}Rp${(abs / 1_000_000_000).toLocaleString('id-ID', { maximumFractionDigits: 1 })} M`;
+  }
+  if (abs >= 1_000_000) {
+    return `${sign}Rp${(abs / 1_000_000).toLocaleString('id-ID', { maximumFractionDigits: 1 })} jt`;
+  }
+  if (abs >= 1_000) {
+    return `${sign}Rp${(abs / 1_000).toLocaleString('id-ID', { maximumFractionDigits: 0 })} rb`;
+  }
+  return `${sign}Rp${abs}`;
+}
+
 const DATE_FORMAT = new Intl.DateTimeFormat('id-ID', {
   day: 'numeric',
   month: 'short',
@@ -167,6 +193,16 @@ export function statusMeta(status) {
       label: 'Berjalan',
       className: 'bg-sky-50 text-sky-700 ring-sky-600/15',
       dot: 'bg-sky-500',
+    },
+    success: {
+      label: 'Berhasil',
+      className: 'bg-brand-50 text-brand-700 ring-brand-600/15',
+      dot: 'bg-brand-500',
+    },
+    expired: {
+      label: 'Kedaluwarsa',
+      className: 'bg-amber-50 text-amber-700 ring-amber-600/15',
+      dot: 'bg-amber-500',
     },
   };
   return map[status] || {
