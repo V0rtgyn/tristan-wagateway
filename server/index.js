@@ -37,7 +37,13 @@ app.use(
     credentials: true,
   }),
 );
-app.use(express.json({ limit: '15mb' }));
+app.use(express.json({
+  limit: '15mb',
+  verify: (req, res, buf) => {
+    // Webhook TristanPay menandatangani body mentah.
+    req.rawBody = buf.toString('utf8');
+  },
+}));
 app.use(cookieParser());
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');

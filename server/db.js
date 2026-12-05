@@ -124,7 +124,9 @@ db.exec(`
     pay_method TEXT NOT NULL,
     bank_code TEXT,
     status TEXT NOT NULL DEFAULT 'pending',
+    provider TEXT NOT NULL DEFAULT 'suipay',
     suipay_status TEXT,
+    tristanpay_status TEXT,
     order_status INTEGER,
     transaction_id TEXT,
     merchant_order_id TEXT,
@@ -166,6 +168,15 @@ if (!userColumns.some((column) => column.name === 'is_demo')) {
 db.prepare("UPDATE users SET is_demo = 1 WHERE id = 'usr_demo_tristan'").run();
 if (!userColumns.some((column) => column.name === 'plan_expires_at')) {
   db.exec('ALTER TABLE users ADD COLUMN plan_expires_at TEXT');
+}
+
+// Migrasi kolom provider dan status gateway baru.
+const paymentColumns = db.prepare('PRAGMA table_info(payments)').all();
+if (!paymentColumns.some((column) => column.name === 'provider')) {
+  db.exec("ALTER TABLE payments ADD COLUMN provider TEXT NOT NULL DEFAULT 'suipay'");
+}
+if (!paymentColumns.some((column) => column.name === 'tristanpay_status')) {
+  db.exec('ALTER TABLE payments ADD COLUMN tristanpay_status TEXT');
 }
 
 // Pemilik platform ditentukan lewat OWNER_EMAIL dan otomatis dipromosikan.

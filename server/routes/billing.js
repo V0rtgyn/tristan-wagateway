@@ -10,6 +10,8 @@ import {
   presentPayment,
   providerFromWebhook,
   syncPayment,
+  tristanpayFromQuery,
+  tristanpayFromWebhook,
 } from '../billing.js';
 import {
   CURRENCY,
@@ -28,6 +30,12 @@ import {
   suipayWebhookConfigured,
   verifyWebhookSignature,
 } from '../suipay.js';
+import {
+  createPayment as createTristanpayPayment,
+  tristanpayConfigured,
+  tristanpayWebhookConfigured,
+  verifyWebhookSignature as verifyTristanpayWebhook,
+} from '../tristanpay.js';
 import {
   assert,
   clampInt,
@@ -93,18 +101,72 @@ function normalizeCustomerPhone(raw) {
   return normalized.startsWith('62') ? `0${normalized.slice(2)}` : normalized;
 }
 
+function providerConfigured(provider) {
+  return String(provider || 'suipay') === 'tristanpay' ? tristanpayConfigured() : suipayConfigured();
+}
+
+// TristanPay saat ini baru mengaktifkan QRIS untuk merchant Tristan.
+const TRISTANPAY_METHODS = new Set(['ID_QRIS']);
+
+function methodsForProvider(provider) {
+  return provider === 'tristanpay'
+    ? PAY_METHODS.filter((method) => TRISTANPAY_METHODS.has(method.id))
+    : PAY_METHODS;
+}
+
+function providerWebhookPath(provider) {
+  return String(provider || 'suipay') === 'tristanpay'
+    ? '/api/billing/webhook/tristanpay'
+    : '/api/billing/webhook';
+}
+
+/**
+ * Pilih gateway bayar. TristanPay didahulukan bila sudah dikonfigurasi;
+ * SUIPAY tetap dipakai sebagai cadangan untuk pemasangan lama.
+ */
+function selectProvider(requested) {
+  const wanted = String(requested || '').trim().toLowerCase();
+  if (wanted === 'tristanpay' && tristanpayConfigured()) return 'tristanpay';
+  if (wanted === 'suipay' && suipayConfigured()) return 'suipay';
+  if (tristanpayConfigured()) return 'tristanpay';
+  if (suipayConfigured()) return 'suipay';
+  return null;
+}
+
 router.get('/config', requireAuth, (req, res) => {
+  const baseUrl = publicBaseUrl(req);
+  const defaultProvider = selectProvider(req.query.provider);
+  const providers = [
+    {
+      id: 'tristanpay',
+      label: 'TristanPay',
+      configured: tristanpayConfigured(),
+      webhook_ready: tristanpayWebhookConfigured(),
+      webhook_url: `${baseUrl}/api/billing/webhook/tristanpay`,
+    },
+    {
+      id: 'suipay',
+      label: 'SUIPAY',
+      configured: suipayConfigured(),
+      webhook_ready: suipayWebhookConfigured(),
+      webhook_url: `${baseUrl}/api/billing/webhook`,
+    },
+  ];
   res.json({
     ok: true,
     data: {
       plans: publicPlans(),
-      methods: PAY_METHODS,
+      methods: methodsForProvider(defaultProvider),
       currency: CURRENCY,
       min_amount: MIN_PAYMENT_AMOUNT,
       months: PLAN_MONTHS,
-      checkout_enabled: suipayConfigured(),
-      webhook_ready: suipayWebhookConfigured(),
-      webhook_url: `${publicBaseUrl(req)}/api/billing/webhook`,
+      checkout_enabled: Boolean(defaultProvider),
+      webhook_ready: defaultProvider === 'tristanpay'
+        ? tristanpayWebhookConfigured()
+        : suipayWebhookConfigured(),
+      webhook_url: `${baseUrl}${providerWebhookPath(defaultProvider || 'tristanpay')}`,
+      default_provider: defaultProvider,
+      providers,
     },
   });
 });
@@ -139,7 +201,7 @@ router.get('/payments/:id', syncPollLimiter, requireAuth, async (req, res) => {
   if (!payment) throw httpError(404, 'Pembayaran tidak ditemukan.');
 
   let syncError = null;
-  if (req.query.sync === '1' && payment.status !== 'success' && suipayConfigured()) {
+  if (req.query.sync === '1' && payment.status !== 'success' && providerConfigured(payment.provider)) {
     try {
       payment = (await syncPayment(payment)) || payment;
     } catch (error) {
@@ -157,7 +219,7 @@ router.post('/payments/:id/sync', syncLimiter, requireAuth, async (req, res) => 
     res.json({ ok: true, data: { payment: presentPayment(payment) } });
     return;
   }
-  if (!suipayConfigured()) {
+  if (!providerConfigured(payment.provider)) {
     throw exposeError(httpError(503, 'Pembayaran online belum dikonfigurasi.'));
   }
 
@@ -182,7 +244,8 @@ router.get('/payments/:id/qr', requireAuth, async (req, res) => {
 });
 
 router.post('/checkout', checkoutLimiter, requireAuth, async (req, res) => {
-  if (!suipayConfigured()) {
+  const provider = selectProvider(req.body?.provider);
+  if (!provider) {
     throw exposeError(
       httpError(503, 'Pembayaran online belum diaktifkan. Hubungi admin platform.'),
     );
@@ -206,6 +269,14 @@ router.post('/checkout', checkoutLimiter, requireAuth, async (req, res) => {
   });
   const method = getPayMethod(req.body?.pay_method);
   assert(method, 400, 'Metode pembayaran tidak valid.', { pay_method: 'Pilih metode pembayaran.' });
+  assert(
+    methodsForProvider(provider).some((item) => item.id === method.id),
+    400,
+    `Metode ${method.label} belum tersedia untuk ${
+      provider === 'tristanpay' ? 'TristanPay' : 'SUIPAY'
+    }.`,
+    { pay_method: 'Pilih metode pembayaran lain.' },
+  );
 
   const bankCode = resolveBankCode(method, req.body?.bank_code);
   if (method.kind === 'va' && !bankCode) {
@@ -242,8 +313,8 @@ router.post('/checkout', checkoutLimiter, requireAuth, async (req, res) => {
   db.prepare(`
     INSERT INTO payments (
       id, user_id, order_id, plan, months, amount, currency, pay_method, bank_code,
-      status, customer_name, customer_email, customer_phone, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)
+      status, provider, customer_name, customer_email, customer_phone, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)
   `).run(
     id,
     req.user.id,
@@ -254,6 +325,7 @@ router.post('/checkout', checkoutLimiter, requireAuth, async (req, res) => {
     CURRENCY,
     method.id,
     bankCode,
+    provider,
     customerName,
     customerEmail,
     customerPhone,
@@ -263,24 +335,58 @@ router.post('/checkout', checkoutLimiter, requireAuth, async (req, res) => {
 
   const baseUrl = publicBaseUrl(req);
   const description = `Langganan ${plan.name} ${months} bulan - ${req.user.email}`;
+  const customer = {
+    name: customerName,
+    email: customerEmail,
+    ...(customerPhone ? { phone: customerPhone } : {}),
+  };
 
   let providerResponse;
+  let providerUpdate;
   try {
-    providerResponse = await createPayin({
-      order_id: orderId,
-      amount,
-      currency: CURRENCY,
-      pay_method: method.id,
-      bank_code: bankCode,
-      customer: {
-        name: customerName,
-        email: customerEmail,
-        ...(customerPhone ? { phone: customerPhone } : {}),
-      },
-      callback_url: `${baseUrl}/api/billing/webhook`,
-      return_url: `${baseUrl}/app/billing?order=${encodeURIComponent(orderId)}`,
-      description,
-    });
+    if (provider === 'tristanpay') {
+      providerResponse = await createTristanpayPayment({
+        order_id: orderId,
+        amount,
+        pay_method: method.id,
+        ...(bankCode ? { bank_code: bankCode } : {}),
+        customer,
+        callback_url: `${baseUrl}/api/billing/webhook/tristanpay`,
+        return_url: `${baseUrl}/app/billing?order=${encodeURIComponent(orderId)}`,
+        description,
+        metadata: { user_id: req.user.id, plan: plan.id, months },
+      });
+      providerUpdate = tristanpayFromQuery(providerResponse);
+    } else {
+      providerResponse = await createPayin({
+        order_id: orderId,
+        amount,
+        currency: CURRENCY,
+        pay_method: method.id,
+        bank_code: bankCode,
+        customer,
+        callback_url: `${baseUrl}/api/billing/webhook`,
+        return_url: `${baseUrl}/app/billing?order=${encodeURIComponent(orderId)}`,
+        description,
+      });
+      providerUpdate = {
+        status: mapProviderStatus({
+          orderStatus: providerResponse.order_status,
+          transactionStatus: providerResponse.transaction_status,
+        }),
+        orderStatus: providerResponse.order_status,
+        transactionStatus: providerResponse.transaction_status,
+        transactionId: providerResponse.transaction_id,
+        merchantOrderId: providerResponse.merchant_order_id,
+        fee: providerResponse.fee,
+        netAmount: providerResponse.net_amount,
+        paidAmount: providerResponse.real_amount ?? providerResponse.gross_amount,
+        qrisContent: providerResponse.qris_content,
+        paymentLink: providerResponse.payment_link,
+        actions: providerResponse.actions,
+        raw: providerResponse,
+      };
+    }
   } catch (error) {
     db.prepare(
       'UPDATE payments SET status = ?, notes = ?, updated_at = ? WHERE order_id = ? AND status != ?',
@@ -294,25 +400,53 @@ router.post('/checkout', checkoutLimiter, requireAuth, async (req, res) => {
     throw error;
   }
 
-  const { payment } = applyProviderUpdate(orderId, {
-    status: mapProviderStatus({
-      orderStatus: providerResponse.order_status,
-      transactionStatus: providerResponse.transaction_status,
-    }),
-    orderStatus: providerResponse.order_status,
-    transactionStatus: providerResponse.transaction_status,
-    transactionId: providerResponse.transaction_id,
-    merchantOrderId: providerResponse.merchant_order_id,
-    fee: providerResponse.fee,
-    netAmount: providerResponse.net_amount,
-    paidAmount: providerResponse.real_amount ?? providerResponse.gross_amount,
-    qrisContent: providerResponse.qris_content,
-    paymentLink: providerResponse.payment_link,
-    actions: providerResponse.actions,
-    raw: providerResponse,
-  });
+  const { payment } = applyProviderUpdate(orderId, providerUpdate);
 
   res.status(201).json({ ok: true, data: { payment: presentPayment(payment) } });
+});
+
+/**
+ * Callback TristanPay. Endpoint publik; keabsahan dicek dengan HMAC-SHA256
+ * atas body mentah (X-TristanPay-Signature), bukan API key.
+ */
+router.post('/webhook/tristanpay', (req, res) => {
+  res.type('application/json');
+
+  if (!tristanpayWebhookConfigured()) {
+    res.status(503).json({ ok: false, error: 'webhook secret not configured' });
+    return;
+  }
+
+  const raw = typeof req.rawBody === 'string' ? req.rawBody : '';
+  const signature = req.get('x-tristanpay-signature') || '';
+  if (!verifyTristanpayWebhook(raw, signature)) {
+    console.warn('[tristanpay] Webhook dengan signature tidak valid ditolak.');
+    res.status(401).json({ ok: false, error: 'invalid signature' });
+    return;
+  }
+
+  const payload = req.body && typeof req.body === 'object' ? req.body : {};
+  if (payload.event && !String(payload.event).startsWith('payment.')) {
+    res.json({ ok: true, ignored: true });
+    return;
+  }
+
+  const orderId = String(payload.data?.order_id || '').trim();
+  if (!orderId) {
+    res.json({ ok: true, ignored: true });
+    return;
+  }
+
+  try {
+    const result = applyProviderUpdate(orderId, tristanpayFromWebhook(payload));
+    if (!result.payment) {
+      console.warn(`[tristanpay] Webhook untuk order tidak dikenal: ${orderId}`);
+    }
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('[tristanpay] Gagal memproses webhook:', error);
+    res.status(500).json({ ok: false, error: 'error' });
+  }
 });
 
 /**
