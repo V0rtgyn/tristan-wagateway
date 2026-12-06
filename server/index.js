@@ -44,6 +44,7 @@ app.use(express.json({
     req.rawBody = buf.toString('utf8');
   },
 }));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use(cookieParser());
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
