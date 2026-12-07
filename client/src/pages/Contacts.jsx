@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Download,
+  FileUp,
   Pencil,
   Plus,
   Search,
@@ -121,7 +122,10 @@ function ContactFormModal({ open, contact, onClose }) {
 function ImportModal({ open, onClose }) {
   const queryClient = useQueryClient();
   const toast = useToast();
+  const fileInputRef = useRef(null);
   const [csv, setCsv] = useState('');
+  const [fileName, setFileName] = useState('');
+  const [dragging, setDragging] = useState(false);
   const [result, setResult] = useState(null);
 
   const importing = useMutation({
@@ -131,31 +135,45 @@ function ImportModal({ open, onClose }) {
       setResult(data);
       toast.success(`Impor selesai: ${data.imported} kontak ditambahkan.`);
       setCsv('');
+      setFileName('');
     },
     onError: (error) => toast.error(error.message),
   });
 
   const sample = 'Budi Santoso,081234567890\nSiti Rahmawati,6281333334444';
 
+  const close = () => {
+    setResult(null);
+    setFileName('');
+    onClose();
+  };
+
+  const readFile = async (file) => {
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      toast.error('Ukuran file maksimal 15 MB.');
+      return;
+    }
+    try {
+      const text = await file.text();
+      setCsv(text);
+      setFileName(file.name);
+      setResult(null);
+    } catch {
+      toast.error('Gagal membaca file. Pastikan file berformat CSV.');
+    }
+  };
+
   return (
     <Modal
       open={open}
-      onClose={() => {
-        setResult(null);
-        onClose();
-      }}
+      onClose={close}
       title="Impor kontak"
-      description="Tempel data CSV atau daftar nomor. Pemisah koma, titik koma, atau tab didukung."
+      description="Unggah file CSV Google Contacts, atau tempel data CSV/daftar nomor secara manual."
       size="lg"
       footer={
         <>
-          <Button
-            variant="outline"
-            onClick={() => {
-              setResult(null);
-              onClose();
-            }}
-          >
+          <Button variant="outline" onClick={close}>
             Tutup
           </Button>
           <Button
@@ -178,7 +196,55 @@ function ImportModal({ open, onClose }) {
           </Callout>
         ) : null}
 
-        <Field label="Data kontak">
+        <div
+          onDragOver={(event) => {
+            event.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragging(false);
+            readFile(event.dataTransfer.files?.[0]);
+          }}
+          className={cn(
+            'rounded-xl border border-dashed p-5 text-center transition',
+            dragging ? 'border-brand-400 bg-brand-50/60' : 'border-ink-200 bg-ink-25',
+          )}
+        >
+          <div className="mx-auto grid h-10 w-10 place-items-center rounded-xl bg-white text-brand-600 ring-1 ring-ink-100">
+            <FileUp className="h-5 w-5" />
+          </div>
+          <p className="mt-2.5 text-[11.5px] text-ink-600">
+            Tarik file <span className="font-bold text-ink-800">CSV Google Contacts</span> ke sini, atau
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-2.5"
+            leftIcon={Upload}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            Pilih file CSV
+          </Button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".csv,text/csv"
+            className="hidden"
+            onChange={(event) => {
+              readFile(event.target.files?.[0]);
+              event.target.value = '';
+            }}
+          />
+          {fileName ? (
+            <p className="mt-2 break-all text-[10.5px] text-ink-500">
+              File terpilih: <span className="font-semibold text-ink-700">{fileName}</span>
+            </p>
+          ) : null}
+        </div>
+
+        <Field label="Data kontak" hint="Bisa juga tempel isi CSV langsung di sini">
           <Textarea
             rows={9}
             value={csv}
@@ -192,21 +258,39 @@ function ImportModal({ open, onClose }) {
           <p className="text-[11px] font-bold text-ink-700">Format yang didukung</p>
           <ul className="mt-2 space-y-1 text-[10.5px] leading-relaxed text-ink-500">
             <li>
-              <code className="rounded bg-white px-1 font-mono text-[9.5px] ring-1 ring-ink-100">Nama, Nomor</code>{' '}
-              — satu kontak per baris.
+              <span className="font-semibold text-ink-700">Google Contacts (CSV)</span> — ekspor langsung dari Google
+              Contacts, termasuk kolom <code className="rounded bg-white px-1 font-mono text-[9.5px] ring-1 ring-ink-100">Given Name</code>,{' '}
+              <code className="rounded bg-white px-1 font-mono text-[9.5px] ring-1 ring-ink-100">Phone 1 - Value</code>, dan seterusnya.
             </li>
             <li>
-              Nomor saja juga bisa. Nama akan diisi otomatis dari nomor.
+              <code className="rounded bg-white px-1 font-mono text-[9.5px] ring-1 ring-ink-100">Nama, Nomor</code>{' '}
+              — satu kontak per baris. Pemisah koma, titik koma, atau tab didukung.
             </li>
-            <li>Nomor lokal 08xx otomatis dikonversi ke format 628xx. Maksimal 5.000 baris per impor.</li>
+            <li>
+              Nomor saja juga bisa. Nama akan diisi otomatis dari nomor. Nomor lokal 08xx otomatis dikonversi ke format
+              628xx. Maksimal 5.000 baris per impor.
+            </li>
           </ul>
-          <button
-            type="button"
-            onClick={() => setCsv(sample)}
-            className="mt-2.5 inline-flex items-center gap-1 text-[10.5px] font-bold text-brand-700 hover:text-brand-800"
-          >
-            <Download className="h-3 w-3" /> Gunakan contoh data
-          </button>
+          <div className="mt-2.5 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setCsv(sample);
+                setFileName('');
+              }}
+              className="inline-flex items-center gap-1 text-[10.5px] font-bold text-brand-700 hover:text-brand-800"
+            >
+              <Download className="h-3 w-3" /> Gunakan contoh data
+            </button>
+            <a
+              href="https://contacts.google.com"
+              target="_blank"
+              rel="noreferrer"
+              className="text-[10.5px] font-bold text-ink-500 hover:text-ink-700"
+            >
+              Ekspor dari Google Contacts →
+            </a>
+          </div>
         </div>
       </div>
     </Modal>

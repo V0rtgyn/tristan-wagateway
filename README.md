@@ -16,7 +16,7 @@ Dibangun dengan **Node.js + Express 5**, **Baileys 7**, **SQLite (better-sqlite3
 - **Siaran massal** — kirim ke ratusan kontak dengan jeda otomatis, penjadwalan, personalisasi `{{nama}}`, dan laporan status per penerima.
 - **Kotak pesan** — riwayat pesan keluar dan masuk, filter status/perangkat, pencarian, kirim ulang pesan gagal, dan pembatalan pesan terjadwal.
 - **Template** — simpan pesan yang sering dipakai, lengkap dengan kategori dan variabel personalisasi.
-- **Kontak & impor** — buku alamat dengan tag, impor CSV/daftar nomor, dan pengiriman langsung dari kontak.
+- **Kontak & impor** — buku alamat dengan tag, impor CSV (termasuk ekspor Google Contacts)/daftar nomor, dan pengiriman langsung dari kontak.
 - **Auto reply** — balas pesan masuk berdasarkan kata kunci (`contains`, `exact`, `starts_with`) per perangkat.
 - **Webhook realtime** — notifikasi `message.sent`, `message.failed`, `message.incoming`, dan event perangkat, ditandatangani HMAC-SHA256.
 - **API kompatibel Fonnte** — `POST /send` dengan header `Authorization: <token-perangkat>`.
