@@ -186,7 +186,11 @@ export function applyProviderUpdate(orderId, provider = {}) {
 
   let finalStatus = status;
   let notes = existing.notes;
-  if (status === 'success' && paidAmount !== null && Number.isFinite(paidAmount) && paidAmount + 0.5 < existing.amount) {
+  if (status === 'success' && (paidAmount === null || !Number.isFinite(paidAmount))) {
+    // Sukses tanpa nominal tidak mengaktifkan paket; tetap pending untuk ditinjau.
+    finalStatus = 'pending';
+    notes = 'Status sukses diterima tanpa nominal pembayaran; perlu ditinjau.';
+  } else if (status === 'success' && paidAmount + 0.5 < existing.amount) {
     finalStatus = 'failed';
     notes = `Nominal dibayar (${paidAmount}) lebih kecil dari tagihan (${existing.amount}).`;
   }
