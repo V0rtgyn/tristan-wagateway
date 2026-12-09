@@ -71,7 +71,8 @@ export function requireAdmin(req, res, next) {
 function readDeviceToken(req) {
   const header = req.headers.authorization || '';
   let token = header.startsWith('Bearer ') ? header.slice(7).trim() : header.trim();
-  if (!token) token = req.body?.token || req.query?.token || '';
+  // Token di query string tidak diterima: ikut tercatat di log nginx/Cloudflare.
+  if (!token) token = req.body?.token || '';
   return token;
 }
 
