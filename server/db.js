@@ -168,6 +168,9 @@ const userColumns = db.prepare('PRAGMA table_info(users)').all();
 if (!userColumns.some((column) => column.name === 'is_admin')) {
   db.exec('ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0');
 }
+if (!userColumns.some((column) => column.name === 'token_version')) {
+  db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0');
+}
 if (!userColumns.some((column) => column.name === 'is_demo')) {
   db.exec('ALTER TABLE users ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0');
 }

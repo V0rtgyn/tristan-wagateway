@@ -3,12 +3,31 @@ import { db } from './db.js';
 import { expireUserPlan } from './billing.js';
 import { httpError } from './utils.js';
 
+if (process.env.NODE_ENV === 'production' && String(process.env.JWT_SECRET || '').length < 32) {
+  throw new Error('JWT_SECRET wajib diisi minimal 32 karakter di produksi.');
+}
 const JWT_SECRET = process.env.JWT_SECRET || 'tristan-whatsapp-gateway-dev-secret-change-me';
 const COOKIE_NAME = 'twg_token';
 const TOKEN_TTL = '7d';
 
 export function signToken(user) {
-  return jwt.sign({ sub: user.id }, JWT_SECRET, { expiresIn: TOKEN_TTL });
+  // tv = token_version; dinaikkan saat ganti kata sandi/keluar agar sesi lama gugur.
+  return jwt.sign({ sub: user.id, tv: user.token_version || 0 }, JWT_SECRET, { expiresIn: TOKEN_TTL });
+}
+
+/** Cabut semua sesi pengguna yang sudah diterbitkan. */
+export function revokeSessions(userId) {
+  db.prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(userId);
+}
+
+export function readSessionUserId(req) {
+  const token = readJwt(req);
+  if (!token) return null;
+  try {
+    return jwt.verify(token, JWT_SECRET).sub || null;
+  } catch {
+    return null;
+  }
 }
 
 export function setAuthCookie(res, token) {
@@ -53,6 +72,7 @@ export function requireAuth(req, res, next) {
     const payload = jwt.verify(token, JWT_SECRET);
     const found = db.prepare('SELECT * FROM users WHERE id = ?').get(payload.sub);
     if (!found) throw new Error('user not found');
+    if ((payload.tv || 0) !== (found.token_version || 0)) throw new Error('session revoked');
     const user = expireUserPlan(found);
     req.user = user;
     next();

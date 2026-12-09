@@ -153,8 +153,8 @@ function PasswordCard() {
       toast.error('Masukkan kata sandi saat ini.');
       return;
     }
-    if (form.new_password.length < 6) {
-      toast.error('Kata sandi baru minimal 6 karakter.');
+    if (form.new_password.length < 8) {
+      toast.error('Kata sandi baru minimal 8 karakter.');
       return;
     }
     if (form.new_password !== form.confirm) {
@@ -193,7 +193,7 @@ function PasswordCard() {
           </div>
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Kata sandi baru" hint="min. 6 karakter" error={fields.new_password}>
+          <Field label="Kata sandi baru" hint="min. 8 karakter" error={fields.new_password}>
             <Input
               type="password"
               autoComplete="new-password"

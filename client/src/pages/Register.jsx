@@ -116,7 +116,7 @@ export default function Register() {
           </div>
         </Field>
 
-        <Field label="Kata sandi" htmlFor="password" hint="Minimal 6 karakter" error={fields.password}>
+        <Field label="Kata sandi" htmlFor="password" hint="Minimal 8 karakter" error={fields.password}>
           <div className="relative">
             <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
             <Input
@@ -124,7 +124,7 @@ export default function Register() {
               type={showPassword ? 'text' : 'password'}
               autoComplete="new-password"
               required
-              minLength={6}
+              minLength={8}
               value={form.password}
               onChange={update('password')}
               placeholder="Buat kata sandi yang kuat"
