@@ -9,6 +9,7 @@ import makeWASocket, {
   useMultiFileAuthState,
 } from '@whiskeysockets/baileys';
 import { db } from './db.js';
+import { resetDevice } from './pacing.js';
 import { fireWebhook } from './webhook.js';
 import { httpError, nowIso } from './utils.js';
 
@@ -180,6 +181,8 @@ async function handleConnectionUpdate(deviceId, session, update) {
     session.qrDataUrl = null;
     session.pairingCode = null;
     session.retry = 0;
+    // Sesi baru: status ritme lama (mundur/kuota) tidak lagi relevan.
+    resetDevice(deviceId);
 
     const phone = extractPhone(session.sock?.user);
     const connectedAt = nowIso();
@@ -372,6 +375,24 @@ export function getSocket(deviceId) {
   const session = sessions.get(deviceId);
   if (!session || session.status !== 'connected' || !session.sock) return null;
   return session.sock;
+}
+
+/**
+ * Hanya untuk uji: suntik socket tiruan tanpa koneksi WhatsApp nyata.
+ * Nonaktif di produksi agar tak bisa dipakai menyalahi jalur sungguhan.
+ */
+export function __setSocketForTest(deviceId, sock) {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Penyuntikan socket tidak tersedia di produksi.');
+  }
+  sessions.set(deviceId, {
+    status: 'connected',
+    sock,
+    retry: 0,
+    manualStop: true,
+    timer: null,
+    starting: false,
+  });
 }
 
 export async function getGroups(deviceId) {

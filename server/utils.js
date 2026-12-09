@@ -152,17 +152,187 @@ export function extractMessageContent(message) {
   return { text, type: 'text' };
 }
 
+const CSV_DELIMITERS = [',', ';', '\t'];
+
+function detectCsvDelimiter(source) {
+  const firstLine = source.split(/\r?\n/, 1)[0] || '';
+  let inQuotes = false;
+  const counts = { ',': 0, ';': 0, '\t': 0 };
+  for (const char of firstLine) {
+    if (char === '"') inQuotes = !inQuotes;
+    else if (!inQuotes && char in counts) counts[char] += 1;
+  }
+  let best = ',';
+  for (const delimiter of CSV_DELIMITERS) {
+    if (counts[delimiter] > counts[best]) best = delimiter;
+  }
+  return best;
+}
+
+/**
+ * Tokenizer CSV yang mendukung field ber-quote, koma di dalam quote,
+ * baris baru di dalam quote, escaped quote ("") dan BOM.
+ */
+function parseCsvRows(text) {
+  const source = String(text || '').replace(/^\uFEFF/, '');
+  const delimiter = detectCsvDelimiter(source);
+  const rows = [];
+  let row = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < source.length; i += 1) {
+    const char = source[i];
+    if (inQuotes) {
+      if (char === '"') {
+        if (source[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += char;
+      }
+      continue;
+    }
+    if (char === '"') {
+      inQuotes = true;
+      continue;
+    }
+    if (char === delimiter) {
+      row.push(field);
+      field = '';
+      continue;
+    }
+    if (char === '\r') continue;
+    if (char === '\n') {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+      continue;
+    }
+    field += char;
+  }
+  row.push(field);
+  rows.push(row);
+
+  return rows.filter((cells) => cells.some((cell) => String(cell).trim() !== ''));
+}
+
+const NAME_HEADERS = new Set([
+  'name',
+  'nama',
+  'full name',
+  'fullname',
+  'display name',
+  'nama lengkap',
+  'kontak',
+  'contact',
+  'nama kontak',
+]);
+const GIVEN_NAME_HEADERS = new Set(['given name', 'first name', 'nama depan']);
+const FAMILY_NAME_HEADERS = new Set(['family name', 'last name', 'surname', 'nama belakang']);
+const EMAIL_HEADERS = new Set(['email', 'e-mail', 'email address', 'alamat email', 'surel']);
+const CITY_HEADERS = new Set(['city', 'kota', 'kabupaten', 'kota/kabupaten', 'alamat kota']);
+const PHONE_HEADERS = new Set([
+  'phone',
+  'phone number',
+  'telepon',
+  'nomor',
+  'nomor telepon',
+  'nomor hp',
+  'no hp',
+  'mobile',
+  'mobile phone',
+  'whatsapp',
+  'wa',
+  'handphone',
+  'hp',
+]);
+
+/**
+ * Deteksi pemetaan kolom dari baris header, termasuk format ekspor
+ * Google Contacts (mis. "Given Name", "Family Name", "Phone 1 - Value").
+ * Mengembalikan null bila baris header tidak dikenali.
+ */
+function detectContactColumns(headerCells) {
+  const keys = headerCells.map((cell) => String(cell).trim().toLowerCase());
+  const indexesWhere = (predicate) => keys.reduce((acc, key, index) => (predicate(key) ? [...acc, index] : acc), []);
+
+  const phoneIndexes = indexesWhere(
+    (key) => PHONE_HEADERS.has(key) || /^phone(\s+\d+)?(\s*-\s*value)?$/.test(key),
+  );
+  if (!phoneIndexes.length) return null;
+
+  const primaryNameIndexes = indexesWhere((key) => NAME_HEADERS.has(key));
+  const fallbackNameIndexes = [
+    ...indexesWhere((key) => GIVEN_NAME_HEADERS.has(key)),
+    ...indexesWhere((key) => FAMILY_NAME_HEADERS.has(key)),
+  ];
+  const nameIndexes = primaryNameIndexes.length ? primaryNameIndexes : fallbackNameIndexes;
+  const emailIndexes = indexesWhere((key) => EMAIL_HEADERS.has(key) || key.startsWith('e-mail'));
+  const cityIndexes = indexesWhere((key) => CITY_HEADERS.has(key));
+
+  return { nameIndexes, fallbackNameIndexes, phoneIndexes, emailIndexes, cityIndexes };
+}
+
 export function parseContactCsv(text, countryCode = DEFAULT_COUNTRY_CODE) {
-  const lines = String(text || '')
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+  const rows = parseCsvRows(text);
+  if (!rows.length) return [];
+
+  const mapping = detectContactColumns(rows[0]);
+  const body = mapping ? rows.slice(1) : rows;
   const contacts = [];
   const seen = new Set();
 
-  for (const line of lines) {
-    if (/^(name|nama|phone|telepon|nomor)\s*[,;\t]/i.test(line)) continue;
-    const parts = line.split(/[,;\t]/).map((part) => part.trim()).filter(Boolean);
+  const push = (name, phoneRaw, extra = null) => {
+    // Abaikan angka dalam notasi ilmiah (mis. 8.12346E+10) dari spreadsheet.
+    if (/[0-9]\s*[eE]\s*\+/.test(String(phoneRaw))) return;
+    const phone = normalizePhone(phoneRaw, countryCode);
+    if (!phone || seen.has(phone)) return;
+    seen.add(phone);
+    const cleanName = String(name || '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    contacts.push({
+      name: cleanName || displayPhone(phone),
+      phone,
+      email: extra?.email ? String(extra.email).trim().slice(0, 160) : null,
+      city: extra?.city ? String(extra.city).trim().slice(0, 120) : null,
+    });
+  };
+
+  if (mapping) {
+    for (const cells of body) {
+      if (contacts.length >= 5000) break;
+      const readName = (indexes) =>
+        indexes
+          .map((index) => String(cells[index] ?? '').trim())
+          .filter(Boolean)
+          .join(' ');
+      let name = readName(mapping.nameIndexes);
+      if (!name) name = readName(mapping.fallbackNameIndexes);
+      for (const index of mapping.phoneIndexes) {
+        const value = String(cells[index] ?? '').trim();
+        if (!value) continue;
+        // Google Contacts memisah beberapa nomor dalam satu sel dengan " ::: ".
+        const extra = {
+          email: mapping.emailIndexes.map((index) => String(cells[index] ?? '').trim()).find(Boolean),
+          city: mapping.cityIndexes.map((index) => String(cells[index] ?? '').trim()).find(Boolean),
+        };
+        for (const chunk of value.split(/:::+|\s*\|\s*|\n/)) {
+          if (chunk.trim()) push(name, chunk, extra);
+        }
+      }
+    }
+    return contacts;
+  }
+
+  // Fallback lama: baris tanpa header, deteksi kolom nomor lewat jumlah digit.
+  for (const cells of body) {
+    const parts = cells.map((part) => String(part).trim()).filter(Boolean);
     if (!parts.length) continue;
 
     let name = '';
@@ -176,10 +346,8 @@ export function parseContactCsv(text, countryCode = DEFAULT_COUNTRY_CODE) {
       const token = parts.find((part) => part.replace(/[^\d]/g, '').length >= 8);
       if (token) phoneRaw = token;
     }
-    const phone = normalizePhone(phoneRaw, countryCode);
-    if (!phone || seen.has(phone)) continue;
-    seen.add(phone);
-    contacts.push({ name: name || displayPhone(phone), phone });
+    if (!phoneRaw) continue;
+    push(name, phoneRaw);
     if (contacts.length >= 5000) break;
   }
   return contacts;

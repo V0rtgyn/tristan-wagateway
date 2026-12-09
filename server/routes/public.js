@@ -1,6 +1,8 @@
 import express from 'express';
+import { db } from '../db.js';
 import { deviceTokenAuth } from '../auth.js';
 import { getState } from '../devices.js';
+import { pacingStatus } from '../pacing.js';
 import { processDue, scheduleMessages } from '../messaging.js';
 import { resolveRecipients } from '../recipients.js';
 import {
@@ -42,7 +44,19 @@ router.post('/', deviceTokenAuth, async (req, res) => {
   const startAt = scheduleDate.getTime() < Date.now() ? new Date() : scheduleDate;
   const immediate = startAt.getTime() <= Date.now() + 2500;
 
-  if (immediate && getState(req.device.id).status !== 'connected') {
+  // Rotasi perangkat: bila `rotate` aktif, tersebar ke seluruh perangkat
+  // terhubung milik pengirim agar volume tinggi tidak menumpuk di satu nomor.
+  const rotate = req.body?.rotate === true || String(req.body?.rotate) === 'true' || String(req.body?.rotate) === '1';
+  let devicePool = [req.device.id];
+  if (rotate) {
+    const connected = db
+      .prepare("SELECT id FROM devices WHERE user_id = ? AND status = 'connected'")
+      .all(req.device.user_id)
+      .map((row) => row.id);
+    if (connected.length) devicePool = connected;
+  }
+
+  if (immediate && !devicePool.some((id) => getState(id).status === 'connected')) {
     assert(
       false,
       400,
@@ -57,29 +71,54 @@ router.post('/', deviceTokenAuth, async (req, res) => {
     recipients.length > 1 ? 3 : 0,
   );
 
+  // Variabel transaksi (order_id, total_amount, dst) untuk placeholder pesan.
+  let vars = null;
+  if (req.body?.vars && typeof req.body.vars === 'object' && !Array.isArray(req.body.vars)) {
+    vars = {};
+    for (const [key, value] of Object.entries(req.body.vars).slice(0, 30)) {
+      if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key)) continue;
+      vars[key] = String(value ?? '').slice(0, 500);
+    }
+  } else if (typeof req.body?.vars === 'string' && req.body.vars.trim()) {
+    try {
+      vars = JSON.parse(req.body.vars);
+    } catch {
+      vars = null;
+    }
+  }
+
   const rows = scheduleMessages({
     userId: req.device.user_id,
-    deviceId: req.device.id,
+    deviceId: rotate ? devicePool : req.device.id,
     recipients,
     body: message,
     type,
     mediaUrl: resolvedMedia,
     startAt,
     delaySeconds,
+    vars,
   });
 
   setTimeout(() => {
     processDue().catch(() => {});
   }, 120);
 
+  const skippedDuplicates = rows.skipped || 0;
+  let summary;
+  if (rows.length === 0 && skippedDuplicates > 0) {
+    summary = 'Pesan identik baru saja diantrekan; duplikat dilewati.';
+  } else if (rows.length > 1) {
+    summary = `${rows.length} pesan berhasil masuk antrean pengiriman.`;
+  } else {
+    summary = 'Pesan berhasil masuk antrean pengiriman.';
+  }
+
   res.json({
     status: true,
     ok: true,
-    message:
-      rows.length > 1
-        ? `${rows.length} pesan berhasil masuk antrean pengiriman.`
-        : 'Pesan berhasil masuk antrean pengiriman.',
+    message: summary,
     count: rows.length,
+    skipped_duplicates: skippedDuplicates,
     schedule: rows[0]?.scheduled_at || null,
     data: rows.map((row) => ({
       id: row.id,
@@ -88,6 +127,75 @@ router.post('/', deviceTokenAuth, async (req, res) => {
     })),
   });
 });
+
+/**
+ * Kotak masuk per perangkat — pesan yang masuk (termasuk dari grup) dalam
+ * urutan terbaru. Dipakai integrasi eksternal (mis. dashboard rekap) dengan
+ * token perangkat, tanpa login dashboard.
+ *
+ * Query:
+ *  - limit  : 1..500 (default 100)
+ *  - page   : >= 1
+ *  - q      : cari teks pesan / nama pengirim / JID
+ *  - jid    : filter JID sumber persis (mis. 1203xxx@g.us)
+ *  - group  : "1" = hanya pesan grup (@g.us)
+ */
+export function deviceInboxHandler(req, res) {
+  const page = clampInt(req.query.page, 1, 100000, 1);
+  const limit = clampInt(req.query.limit, 1, 500, 100);
+  const offset = (page - 1) * limit;
+  const search = String(req.query.q || '').trim();
+  const jid = String(req.query.jid || '').trim();
+  const onlyGroups = String(req.query.group || '') === '1' || String(req.query.group || '').toLowerCase() === 'true';
+
+  const where = ["m.direction = 'in'", 'm.device_id = ?'];
+  const params = [req.device.id];
+
+  if (jid) {
+    where.push('m.to_jid = ?');
+    params.push(jid);
+  }
+  if (onlyGroups) where.push("m.to_jid LIKE '%@g.us'");
+  if (search) {
+    const like = `%${search}%`;
+    where.push('(m.body LIKE ? OR m.to_jid LIKE ? OR m.to_name LIKE ?)');
+    params.push(like, like, like);
+  }
+
+  const whereSql = where.join(' AND ');
+  const total = db
+    .prepare(`SELECT COUNT(*) AS count FROM messages m WHERE ${whereSql}`)
+    .get(...params).count;
+  const items = db
+    .prepare(`
+      SELECT m.id, m.device_id, m.to_jid AS from_jid, m.to_name AS from_name,
+             m.body, m.type, m.media_url, m.ocr_text, m.ocr_amount, m.sender_jid,
+             m.wa_message_id, m.created_at
+      FROM messages m
+      WHERE ${whereSql}
+      ORDER BY m.created_at DESC, m.rowid DESC
+      LIMIT ? OFFSET ?
+    `)
+    .all(...params, limit, offset);
+
+  res.json({
+    status: true,
+    ok: true,
+    data: {
+      items,
+      total,
+      page,
+      limit,
+      pages: Math.max(1, Math.ceil(total / limit)),
+      device: {
+        id: req.device.id,
+        name: req.device.name,
+        phone: req.device.phone,
+        status: getState(req.device.id).status,
+      },
+    },
+  });
+}
 
 export function deviceInfoHandler(req, res) {
   const state = getState(req.device.id);
@@ -100,6 +208,7 @@ export function deviceInfoHandler(req, res) {
       phone: req.device.phone,
       connected: state.status === 'connected',
       status: state.status,
+      pacing: pacingStatus(req.device.id),
     },
   });
 }

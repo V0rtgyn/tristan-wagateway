@@ -22,11 +22,12 @@ import autorepliesRouter from './routes/autoreplies.js';
 import statsRouter from './routes/stats.js';
 import adminRouter from './routes/admin.js';
 import billingRouter from './routes/billing.js';
-import sendRouter, { deviceInfoHandler } from './routes/public.js';
+import sendRouter, { deviceInfoHandler, deviceInboxHandler } from './routes/public.js';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3210;
 const DIST_DIR = path.resolve(process.env.DIST_DIR || './dist');
+const MEDIA_DIR = path.resolve(process.env.MEDIA_DIR || './media/inbox');
 
 app.disable('x-powered-by');
 if (process.env.TRUST_PROXY === 'true') app.set('trust proxy', 1);
@@ -37,7 +38,14 @@ app.use(
     credentials: true,
   }),
 );
-app.use(express.json({ limit: '15mb' }));
+app.use(express.json({
+  limit: '15mb',
+  verify: (req, res, buf) => {
+    // Webhook TristanPay menandatangani body mentah.
+    req.rawBody = buf.toString('utf8');
+  },
+}));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use(cookieParser());
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -77,6 +85,22 @@ app.get('/api/config', (req, res) => {
 app.use('/send', publicLimiter, sendRouter);
 app.use('/api/v1/send', publicLimiter, sendRouter);
 app.get('/api/v1/device', publicLimiter, deviceTokenAuth, deviceInfoHandler);
+app.get('/api/v1/inbox', publicLimiter, deviceTokenAuth, deviceInboxHandler);
+
+// Media masuk (bukti transfer dll.). Dilayani dari direktori privat dengan
+// autentikasi token perangkat agar tidak dapat diakses publik sembarangan.
+app.get('/media/inbox/:device/:day/:file', publicLimiter, deviceTokenAuth, (req, res, next) => {
+  const { device, day, file } = req.params;
+  for (const part of [device, day, file]) {
+    if (!/^[a-zA-Z0-9_.-]+$/.test(part)) return next(httpError(400, 'Path media tidak valid.'));
+  }
+  if (device !== req.device.id) return next(httpError(403, 'Media milik perangkat lain.'));
+  const abs = path.resolve(MEDIA_DIR, device, day, file);
+  if (!abs.startsWith(path.resolve(MEDIA_DIR))) return next(httpError(400, 'Path media tidak valid.'));
+  if (!fs.existsSync(abs)) return next(httpError(404, 'Media tidak ditemukan.'));
+  res.setHeader('Cache-Control', 'private, max-age=3600');
+  res.sendFile(abs);
+});
 
 app.use('/api/auth', authRouter);
 app.use('/api/stats', requireAuth, statsRouter);

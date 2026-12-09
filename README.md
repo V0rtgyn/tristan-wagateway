@@ -16,7 +16,7 @@ Dibangun dengan **Node.js + Express 5**, **Baileys 7**, **SQLite (better-sqlite3
 - **Siaran massal** — kirim ke ratusan kontak dengan jeda otomatis, penjadwalan, personalisasi `{{nama}}`, dan laporan status per penerima.
 - **Kotak pesan** — riwayat pesan keluar dan masuk, filter status/perangkat, pencarian, kirim ulang pesan gagal, dan pembatalan pesan terjadwal.
 - **Template** — simpan pesan yang sering dipakai, lengkap dengan kategori dan variabel personalisasi.
-- **Kontak & impor** — buku alamat dengan tag, impor CSV/daftar nomor, dan pengiriman langsung dari kontak.
+- **Kontak & impor** — buku alamat dengan tag, impor CSV (termasuk ekspor Google Contacts)/daftar nomor, dan pengiriman langsung dari kontak.
 - **Auto reply** — balas pesan masuk berdasarkan kata kunci (`contains`, `exact`, `starts_with`) per perangkat.
 - **Webhook realtime** — notifikasi `message.sent`, `message.failed`, `message.incoming`, dan event perangkat, ditandatangani HMAC-SHA256.
 - **API kompatibel Fonnte** — `POST /send` dengan header `Authorization: <token-perangkat>`.
@@ -168,6 +168,8 @@ Tombol tema tersedia di navbar landing page, halaman masuk/daftar, header dashbo
 | `SUIPAY_BASE_URL` | `https://api.suipay.space/api/merchant` | Base URL API SUIPAY. |
 | `PUBLIC_URL` | dari request | URL publik untuk `callback_url` dan `return_url` pembayaran. |
 | `BAILEYS_LOG` | `silent` | Level log Baileys: `silent`, `error`, `warn`, `info`, `debug`. |
+| `WA_PACE_*` | lihat `.env.example` | Ambang ritme pengiriman anti-peninjauan (jeda, kuota, mundur, dedup). |
+| `WA_TIMEZONE` | `Asia/Jakarta` | Zona waktu untuk placeholder `{{tanggal}}`/`{{waktu}}`. |
 
 ---
 
@@ -217,16 +219,108 @@ Respons gagal:
 | `url` / `file` | Ya (media) | URL http(s) media. |
 | `schedule` | Tidak | Jadwal ISO 8601, mis. `2026-12-31T10:00:00+07:00`. |
 | `delay` | Tidak | Jeda antar penerima dalam detik (0–3600). |
+| `rotate` | Tidak | `true` untuk menyebar pesan ke **seluruh perangkat terhubung** milik akun, bukan hanya perangkat yang dipakai memanggil. |
 | `countryCode` | Tidak | Default `62` untuk normalisasi nomor lokal. |
 | `recipients` | Tidak | Array `{ "phone": "628...", "name": "Budi" }`. |
 
 Endpoint lain:
 
 - `POST /api/v1/send` — alias endpoint kirim pesan.
-- `GET /api/v1/device` — status perangkat dan koneksi.
+- `GET /api/v1/device` — status perangkat, koneksi, dan **ritme kirim** (`pacing`).
 - `GET /api/health` — health check server.
 
 Batas API publik: **120 permintaan/menit** per alamat IP dan maksimal **500 tujuan** per permintaan.
+
+### Placeholder pesan
+
+Isi pesan mendukung placeholder yang diganti otomatis per penerima saat
+pengiriman (tanggal/waktu mengikuti jadwal kirim, zona `WA_TIMEZONE`, default
+`Asia/Jakarta`).
+
+Tiga gaya penulisan dikenali: `{{token}}`, `{token}`, dan `%token%`. Gaya
+kurung tunggal dan persen hanya mengganti token yang dikenal, sehingga teks
+biasa seperti `100%` tidak ikut berubah. Placeholder tak dikenal dibiarkan apa
+adanya; token dikenal yang datanya kosong menjadi string kosong (kecuali nama →
+`Kak`).
+
+**Data pelanggan**
+
+| Placeholder | Arti | Sumber |
+| --- | --- | --- |
+| `{{nama}}`, `{{name}}`, `{{first_name}}` | Nama depan penerima | nama target / buku kontak |
+| `{{nama_lengkap}}`, `{{full_name}}` | Nama lengkap penerima | nama target / buku kontak |
+| `{{email}}` | Email penerima | kolom email buku kontak |
+| `{{kota}}`, `{{city}}` | Kota penerima | kolom kota buku kontak |
+| `{{tag}}`, `{{tags}}` | Tag penerima | kolom tag buku kontak |
+
+**Nomor**
+
+| Placeholder | Arti |
+| --- | --- |
+| `{{phone}}`, `{{nomor}}`, `{{number}}`, `{sender}` | Nomor WhatsApp penerima |
+
+**Waktu & salam**
+
+| Placeholder | Arti | Contoh |
+| --- | --- | --- |
+| `{{tanggal}}`, `{{date}}` | Tanggal kirim | 7 Desember 2026 |
+| `{{hari}}`, `{day}` | Nama hari kirim | Senin |
+| `{{bulan}}` | Nama bulan kirim | Desember |
+| `{{tahun}}` | Tahun kirim | 2026 |
+| `{{waktu}}`, `{{time}}` | Jam kirim | 14.35 WIB |
+| `{{salam}}`, `{greeting}` | Salam otomatis dari jam kirim | Pagi/Siang/Sore/Malam |
+
+**Data transaksi** — diisi lewat field `vars` pada `POST /send` atau `vars` per
+penerima.
+
+| Placeholder | Arti | Field `vars` |
+| --- | --- | --- |
+| `{{order_id}}`, `{{nomor_pesanan}}` | Nomor pesanan | `order_id` |
+| `{{total_amount}}`, `{{total}}` | Total tagihan | `total_amount` |
+| `{{tracking_number}}`, `{{resi}}` | Nomor resi | `tracking_number` |
+| `{{invoice}}` | Nomor invoice | `invoice` |
+| `{{produk}}`, `{{product}}` | Nama produk | `produk` |
+| `{{paket}}`, `{{plan}}` | Nama paket | `paket` |
+| `{{harga}}`, `{{price}}` | Harga | `harga` |
+| `{{jatuh_tempo}}`, `{{due_date}}` | Jatuh tempo | `jatuh_tempo` |
+
+**Perangkat pengirim**
+
+| Placeholder | Arti |
+| --- | --- |
+| `{{pengirim}}`, `{{sender_name}}` | Nama perangkat pengirim |
+| `{{nomor_pengirim}}`, `{{sender}}`, `{{sender_phone}}` | Nomor perangkat pengirim |
+| `{{email_pengirim}}`, `{{sender_email}}` | Email akun pemilik perangkat |
+
+Contoh variabel transaksi:
+
+```bash
+curl -X POST https://wagateway.tristan.center/send \
+  -H "Authorization: <token-perangkat>" \
+  --data-urlencode "target=6281234567890" \
+  --data-urlencode "message=Halo {{nama}}, pesanan {{order_id}} sebesar {{total_amount}} sedang dikirim. Resi {{tracking_number}}." \
+  --data-urlencode 'vars={"order_id":"TRX-88213","total_amount":"Rp150.000","tracking_number":"JX12345678"}'
+```
+
+### Ritme pengiriman (anti-peninjauan WhatsApp)
+
+Gateway memperlakukan pesan sebagai lalu-lintas percakapan, bukan siaran mesin,
+agar nomor yang ditautkan tidak mudah kena tinjauan WhatsApp. Semua ini berlaku
+otomatis tanpa konfigurasi:
+
+- **Jeda acak** antar pesan per perangkat (bukan jeda tetap yang mudah dikenali).
+- **Pemanasan** setelah perangkat lama menganggur: jeda ganda pada puluhan pesan pertama.
+- **Cooldown** singkat setelah sekumpulan pesan beruntun.
+- **Kuota bergulir** per jam dan per hari; kelebihan **ditunda** (bukan gagal) lalu
+  dikirim saat kuota terbuka.
+- **Jeda per penerima**: pesan ke nomor yang sama tidak dikirim beruntun.
+- **Mundur eksponensial** saat WhatsApp membalas batas laju (429/flood); pesan
+  dijadwalkan ulang otomatis hingga batas `WA_PACE_MAX_RETRY`.
+- **Jam tenang** untuk kampanye siaran (default 22:00–06:00) diperlambat.
+- **Pencegah duplikat**: isi identik ke penerima yang sama dalam jendela waktu dilewati.
+- **Rotasi perangkat** lewat parameter `rotate` untuk menyebar volume ke beberapa nomor.
+
+Semua ambang dapat diatur lewat variabel `WA_PACE_*` (lihat `.env.example`).
 
 ---
 
@@ -237,7 +331,7 @@ Atur URL webhook pada pengaturan perangkat. Gateway mengirim `POST` JSON dengan 
 - `X-Tristan-Event` — nama event.
 - `X-Tristan-Signature` — HMAC-SHA256 dari body mentah menggunakan webhook secret perangkat.
 
-Event yang tersedia: `message.sent`, `message.failed`, `message.incoming`, `device.connected`, `device.disconnected`, `device.logged_out`, `device.error`.
+Event yang tersedia: `message.sent`, `message.failed`, `message.incoming`, `message.deferred`, `device.connected`, `device.disconnected`, `device.logged_out`, `device.error`.
 
 Contoh payload:
 

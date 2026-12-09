@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { db, recordPlanHistory } from './db.js';
 import { PAID_PLAN_IDS, getPlan, isPaidPlan, paymentMethodLabel } from './plans.js';
 import { queryOrder } from './suipay.js';
+import { getPayment as getTristanpayPayment } from './tristanpay.js';
 import { nowIso, safeJson } from './utils.js';
 
 const MONTH_MS = 30 * 24 * 60 * 60 * 1000;
@@ -30,7 +31,9 @@ export function presentPayment(row) {
     pay_method_label: paymentMethodLabel(row.pay_method, row.bank_code),
     bank_code: row.bank_code,
     status: row.status,
+    provider: row.provider || 'suipay',
     suipay_status: row.suipay_status,
+    tristanpay_status: row.tristanpay_status,
     transaction_id: row.transaction_id,
     qris_content: row.qris_content,
     payment_link: row.payment_link,
@@ -104,6 +107,40 @@ export function providerFromWebhook(payload) {
   };
 }
 
+/** Status internal Transaksi TristanPay → status pembayaran lokal. */
+export function mapTristanpayStatus(status) {
+  const value = String(status || '').toLowerCase();
+  if (value === 'paid') return 'success';
+  if (value === 'pending' || value === 'initializing') return 'pending';
+  if (value === 'expired') return 'expired';
+  if (value === 'refunded' || value === 'refund') return 'refunded';
+  return 'failed';
+}
+
+export function tristanpayFromQuery(result) {
+  const data = result?.data || result || {};
+  const mapped = mapTristanpayStatus(data.status);
+  return {
+    provider: 'tristanpay',
+    providerStatus: data.status,
+    status: mapped === 'success' ? 'success' : mapped === 'pending' ? 'pending' : 'failed',
+    transactionStatus: mapped,
+    transactionId: data.id || null,
+    merchantOrderId: data.order_id || null,
+    fee: data.fee ?? null,
+    netAmount: data.net_amount ?? null,
+    paidAmount: mapped === 'success' ? data.amount : null,
+    paidAt: data.paid_at ? new Date(data.paid_at).toISOString() : null,
+    qrisContent: data.qris_content || null,
+    paymentLink: data.payment_link || null,
+    raw: data,
+  };
+}
+
+export function tristanpayFromWebhook(payload) {
+  return tristanpayFromQuery({ data: payload?.data || payload });
+}
+
 function normalizeUserId(userId) {
   return db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
 }
@@ -160,7 +197,9 @@ export function applyProviderUpdate(orderId, provider = {}) {
     db.prepare(`
       UPDATE payments SET
         status = ?,
+        provider = COALESCE(?, provider),
         suipay_status = COALESCE(?, suipay_status),
+        tristanpay_status = COALESCE(?, tristanpay_status),
         order_status = COALESCE(?, order_status),
         transaction_id = COALESCE(?, transaction_id),
         merchant_order_id = COALESCE(?, merchant_order_id),
@@ -176,7 +215,9 @@ export function applyProviderUpdate(orderId, provider = {}) {
       WHERE order_id = ?
     `).run(
       finalStatus,
-      provider.transactionStatus || null,
+      provider.provider || null,
+      provider.provider === 'tristanpay' ? null : (provider.transactionStatus || null),
+      provider.provider === 'tristanpay' ? (provider.providerStatus || provider.transactionStatus || null) : null,
       provider.orderStatus === undefined || provider.orderStatus === null ? null : Number(provider.orderStatus),
       provider.transactionId || null,
       provider.merchantOrderId || null,
@@ -206,8 +247,12 @@ export function applyProviderUpdate(orderId, provider = {}) {
 export async function syncPayment(payment) {
   if (!payment) return null;
   if (payment.status === 'success') return payment;
-  const result = await queryOrder(payment.order_id, 'payin');
-  const updated = applyProviderUpdate(payment.order_id, providerFromQuery(result));
+  const provider = payment.provider || 'suipay';
+  const result = provider === 'tristanpay'
+    ? await getTristanpayPayment(payment.order_id)
+    : await queryOrder(payment.order_id, 'payin');
+  const update = provider === 'tristanpay' ? tristanpayFromQuery(result) : providerFromQuery(result);
+  const updated = applyProviderUpdate(payment.order_id, update);
   return updated.payment || payment;
 }
 
