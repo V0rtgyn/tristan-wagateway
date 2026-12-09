@@ -31,6 +31,20 @@ const HOST = process.env.HOST || '127.0.0.1';
 const DIST_DIR = path.resolve(process.env.DIST_DIR || './dist');
 const MEDIA_DIR = path.resolve(process.env.MEDIA_DIR || './media/inbox');
 
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' https://challenges.cloudflare.com",
+  'frame-src https://challenges.cloudflare.com',
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: blob: https:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
 app.disable('x-powered-by');
 // Hanya percaya X-Forwarded-For dari proxy lokal (nginx), bukan dari klien LAN.
 if (process.env.TRUST_PROXY === 'true') app.set('trust proxy', 'loopback');
@@ -53,6 +67,10 @@ app.use(cookieParser());
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  // Turnstile butuh challenges.cloudflare.com; font dari Google Fonts.
+  res.setHeader('Content-Security-Policy', CSP);
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
   next();
 });
 
