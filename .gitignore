@@ -5,3 +5,14 @@ sessions/
 .env
 .DS_Store
 *.log
+# Secrets, backups and runtime data (WAG-5)
+.env.*
+!.env.example
+media/
+*.db
+*.db-*
+*.db.*
+sessions*/
+cookies*.txt
+check-gw.mjs
+gw-tokens.mjs
