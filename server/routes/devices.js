@@ -9,8 +9,27 @@ import {
   requestPairingCode,
 } from '../devices.js';
 import { assert, httpError, isValidHttpUrl, nowIso, randomToken } from '../utils.js';
+import { getPlan } from '../plans.js';
 
 const router = express.Router();
+
+/**
+ * Batas jumlah perangkat untuk seorang pengguna.
+ * Owner platform (is_admin) tidak dibatasi; pengguna lain mengikuti paketnya.
+ * Pengguna tanpa paket yang dikenal dianggap paket gratis (1 perangkat).
+ */
+export function deviceLimitFor(user) {
+  if (!user) return 0;
+  if (user.is_admin) return Infinity;
+  const plan = getPlan(user.plan);
+  return plan?.device_limit ?? 1;
+}
+
+/** Jumlah perangkat yang dimiliki pengguna saat ini. */
+export function deviceCountFor(userId) {
+  const row = db.prepare('SELECT COUNT(*) AS count FROM devices WHERE user_id = ?').get(userId);
+  return row?.count || 0;
+}
 
 function getOwnedDevice(req, deviceId) {
   const device = db
@@ -39,6 +58,17 @@ router.post('/', (req, res) => {
   const name = String(req.body?.name || '').trim();
   assert(name.length >= 2, 400, 'Nama perangkat minimal 2 karakter.', { name: 'Minimal 2 karakter.' });
   assert(name.length <= 60, 400, 'Nama perangkat terlalu panjang.', { name: 'Maksimal 60 karakter.' });
+
+  // Tegakkan batas perangkat sesuai paket pengguna.
+  const limit = deviceLimitFor(req.user);
+  const used = deviceCountFor(req.user.id);
+  if (used >= limit) {
+    throw httpError(
+      403,
+      `Batas perangkat paket Anda tercapai (${used}/${limit}). Hapus perangkat yang tidak terpakai atau tingkatkan paket.`,
+      { limit, used },
+    );
+  }
 
   const id = `dev_${randomToken('').replace(/-/g, '').slice(0, 16)}`;
   const createdAt = nowIso();

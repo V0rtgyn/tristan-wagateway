@@ -234,6 +234,8 @@ const NAME_HEADERS = new Set([
 ]);
 const GIVEN_NAME_HEADERS = new Set(['given name', 'first name', 'nama depan']);
 const FAMILY_NAME_HEADERS = new Set(['family name', 'last name', 'surname', 'nama belakang']);
+const EMAIL_HEADERS = new Set(['email', 'e-mail', 'email address', 'alamat email', 'surel']);
+const CITY_HEADERS = new Set(['city', 'kota', 'kabupaten', 'kota/kabupaten', 'alamat kota']);
 const PHONE_HEADERS = new Set([
   'phone',
   'phone number',
@@ -270,8 +272,10 @@ function detectContactColumns(headerCells) {
     ...indexesWhere((key) => FAMILY_NAME_HEADERS.has(key)),
   ];
   const nameIndexes = primaryNameIndexes.length ? primaryNameIndexes : fallbackNameIndexes;
+  const emailIndexes = indexesWhere((key) => EMAIL_HEADERS.has(key) || key.startsWith('e-mail'));
+  const cityIndexes = indexesWhere((key) => CITY_HEADERS.has(key));
 
-  return { nameIndexes, fallbackNameIndexes, phoneIndexes };
+  return { nameIndexes, fallbackNameIndexes, phoneIndexes, emailIndexes, cityIndexes };
 }
 
 export function parseContactCsv(text, countryCode = DEFAULT_COUNTRY_CODE) {
@@ -283,7 +287,7 @@ export function parseContactCsv(text, countryCode = DEFAULT_COUNTRY_CODE) {
   const contacts = [];
   const seen = new Set();
 
-  const push = (name, phoneRaw) => {
+  const push = (name, phoneRaw, extra = null) => {
     // Abaikan angka dalam notasi ilmiah (mis. 8.12346E+10) dari spreadsheet.
     if (/[0-9]\s*[eE]\s*\+/.test(String(phoneRaw))) return;
     const phone = normalizePhone(phoneRaw, countryCode);
@@ -292,7 +296,12 @@ export function parseContactCsv(text, countryCode = DEFAULT_COUNTRY_CODE) {
     const cleanName = String(name || '')
       .replace(/\s+/g, ' ')
       .trim();
-    contacts.push({ name: cleanName || displayPhone(phone), phone });
+    contacts.push({
+      name: cleanName || displayPhone(phone),
+      phone,
+      email: extra?.email ? String(extra.email).trim().slice(0, 160) : null,
+      city: extra?.city ? String(extra.city).trim().slice(0, 120) : null,
+    });
   };
 
   if (mapping) {
@@ -309,8 +318,12 @@ export function parseContactCsv(text, countryCode = DEFAULT_COUNTRY_CODE) {
         const value = String(cells[index] ?? '').trim();
         if (!value) continue;
         // Google Contacts memisah beberapa nomor dalam satu sel dengan " ::: ".
+        const extra = {
+          email: mapping.emailIndexes.map((index) => String(cells[index] ?? '').trim()).find(Boolean),
+          city: mapping.cityIndexes.map((index) => String(cells[index] ?? '').trim()).find(Boolean),
+        };
         for (const chunk of value.split(/:::+|\s*\|\s*|\n/)) {
-          if (chunk.trim()) push(name, chunk);
+          if (chunk.trim()) push(name, chunk, extra);
         }
       }
     }

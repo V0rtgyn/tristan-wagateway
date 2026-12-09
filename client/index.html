@@ -38,5 +38,23 @@
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
-  </body>
+  <style>
+.pse-strip{padding:16px 16px 24px;display:flex;justify-content:center}
+.pse-badge{display:flex;align-items:center;gap:16px;flex-wrap:wrap;max-width:840px;padding:14px 18px;border:1px solid #e2e6ef;border-radius:16px;background:#fff}
+.pse-badge .pb-logos{display:inline-flex;align-items:center;gap:12px;flex:none;background:#fff;border-radius:12px;padding:8px 12px}
+.pse-badge .pb-logo{display:block;width:auto;object-fit:contain}
+.pse-badge .pb-logo-pse{height:38px}
+.pse-badge .pb-logo-komdigi{height:44px}
+.pse-badge .pb-sep{width:1px;align-self:stretch;background:#dfe4ee}
+.pse-badge .pb-text{display:flex;flex-direction:column;gap:3px;min-width:0}
+.pse-badge .pb-text b{font-size:.8rem;font-weight:700;line-height:1.4;color:#1f2733}
+.pse-badge .pb-text span{font-size:.72rem;color:#5b6478;overflow-wrap:anywhere}
+[data-theme="dark"] .pse-badge,.dark .pse-badge{border-color:rgba(255,255,255,.14);background:rgba(255,255,255,.05)}
+[data-theme="dark"] .pse-badge .pb-text b,.dark .pse-badge .pb-text b{color:#e6ecfb}
+[data-theme="dark"] .pse-badge .pb-text span,.dark .pse-badge .pb-text span{color:#93a0bd}
+</style>
+<div class="pse-strip"><div class="pse-badge" role="note" aria-label="Terdaftar sebagai Penyelenggara Sistem Elektronik (PSE) Lingkup Privat di Kementerian Komunikasi dan Digital Republik Indonesia">
+  <span class="pb-logos"><img class="pb-logo pb-logo-pse" src="/logo-pse.png" alt="Logo PSE Lingkup Privat" width="343" height="160" loading="lazy" decoding="async"><span class="pb-sep" aria-hidden="true"></span><img class="pb-logo pb-logo-komdigi" src="/logo-komdigi.png" alt="Logo Komdigi Republik Indonesia" width="320" height="224" loading="lazy" decoding="async"></span>
+  <span class="pb-text"><b>Terdaftar sebagai Penyelenggara Sistem Elektronik (PSE) Lingkup Privat di Kementerian Komunikasi dan Digital Republik Indonesia</b><span>No. TDPSE 031820.01/DJAI.PSE/12/2026 &middot; 09 Desember 2026</span></span>
+</div></div></body>
 </html>

@@ -34,6 +34,8 @@ router.post('/', (req, res) => {
   const name = String(req.body?.name || '').trim();
   const phone = normalizePhone(req.body?.phone);
   const tags = String(req.body?.tags || '').trim().slice(0, 200) || null;
+  const email = String(req.body?.email || '').trim().slice(0, 160) || null;
+  const city = String(req.body?.city || '').trim().slice(0, 120) || null;
   assert(name.length >= 2, 400, 'Nama kontak minimal 2 karakter.', { name: 'Minimal 2 karakter.' });
   assert(phone, 400, 'Nomor WhatsApp tidak valid.', { phone: 'Gunakan nomor yang valid, contoh 08123456789.' });
 
@@ -44,8 +46,8 @@ router.post('/', (req, res) => {
 
   const id = uid('con');
   db.prepare(
-    'INSERT INTO contacts (id, user_id, name, phone, tags, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-  ).run(id, req.user.id, name, phone, tags, nowIso());
+    'INSERT INTO contacts (id, user_id, name, phone, email, city, tags, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+  ).run(id, req.user.id, name, phone, email, city, tags, nowIso());
   const contact = db.prepare('SELECT * FROM contacts WHERE id = ?').get(id);
   res.status(201).json({ ok: true, data: { contact } });
 });
@@ -62,6 +64,14 @@ router.patch('/:id', (req, res) => {
     req.body?.tags === undefined
       ? contact.tags
       : String(req.body.tags || '').trim().slice(0, 200) || null;
+  const email =
+    req.body?.email === undefined
+      ? contact.email
+      : String(req.body.email || '').trim().slice(0, 160) || null;
+  const city =
+    req.body?.city === undefined
+      ? contact.city
+      : String(req.body.city || '').trim().slice(0, 120) || null;
 
   assert(name.length >= 2, 400, 'Nama kontak minimal 2 karakter.');
   assert(phone, 400, 'Nomor WhatsApp tidak valid.');
@@ -71,9 +81,11 @@ router.patch('/:id', (req, res) => {
     .get(req.user.id, phone, contact.id);
   if (duplicate) throw httpError(409, 'Nomor sudah dipakai kontak lain.', { phone: 'Nomor sudah terdaftar.' });
 
-  db.prepare('UPDATE contacts SET name = ?, phone = ?, tags = ? WHERE id = ?').run(
+  db.prepare('UPDATE contacts SET name = ?, phone = ?, email = ?, city = ?, tags = ? WHERE id = ?').run(
     name,
     phone,
+    email,
+    city,
     tags,
     contact.id,
   );
@@ -99,19 +111,32 @@ router.post('/import', (req, res) => {
       const phone = normalizePhone(item?.phone);
       if (!phone || seen.has(phone)) continue;
       seen.add(phone);
-      contacts.push({ name: String(item?.name || displayPhone(phone)).trim(), phone });
+      contacts.push({
+        name: String(item?.name || displayPhone(phone)).trim(),
+        phone,
+        email: String(item?.email || '').trim().slice(0, 160) || null,
+        city: String(item?.city || '').trim().slice(0, 120) || null,
+      });
     }
   }
   assert(contacts.length > 0, 400, 'Tidak ada kontak valid yang ditemukan dalam data impor.');
 
   const insert = db.prepare(
-    'INSERT OR IGNORE INTO contacts (id, user_id, name, phone, tags, created_at) VALUES (?, ?, ?, ?, NULL, ?)',
+    'INSERT OR IGNORE INTO contacts (id, user_id, name, phone, email, city, tags, created_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)',
   );
   let imported = 0;
   const createdAt = nowIso();
   db.transaction(() => {
     for (const contact of contacts) {
-      const result = insert.run(uid('con'), req.user.id, contact.name, contact.phone, createdAt);
+      const result = insert.run(
+        uid('con'),
+        req.user.id,
+        contact.name,
+        contact.phone,
+        contact.email || null,
+        contact.city || null,
+        createdAt,
+      );
       imported += result.changes;
     }
   })();

@@ -68,6 +68,10 @@ db.exec(`
     wa_message_id TEXT,
     scheduled_at TEXT,
     sent_at TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    ocr_text TEXT,
+    ocr_amount INTEGER,
+    sender_jid TEXT,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
   );
 
@@ -85,6 +89,8 @@ db.exec(`
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     phone TEXT NOT NULL,
+    email TEXT,
+    city TEXT,
     tags TEXT,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
     UNIQUE (user_id, phone)
@@ -168,6 +174,34 @@ if (!userColumns.some((column) => column.name === 'is_demo')) {
 db.prepare("UPDATE users SET is_demo = 1 WHERE id = 'usr_demo_tristan'").run();
 if (!userColumns.some((column) => column.name === 'plan_expires_at')) {
   db.exec('ALTER TABLE users ADD COLUMN plan_expires_at TEXT');
+}
+
+// Migrasi kolom attempts di tabel messages untuk penundaan berulang saat
+// WhatsApp membatasi laju (429/flood); pesan ditunda, bukan digagalkan.
+const messageColumns = db.prepare('PRAGMA table_info(messages)').all();
+if (!messageColumns.some((column) => column.name === 'attempts')) {
+  db.exec('ALTER TABLE messages ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0');
+}
+// Kolom OCR untuk bukti transfer: teks mentah hasil OCR dan nominal tebakan.
+if (!messageColumns.some((column) => column.name === 'ocr_text')) {
+  db.exec('ALTER TABLE messages ADD COLUMN ocr_text TEXT');
+}
+if (!messageColumns.some((column) => column.name === 'ocr_amount')) {
+  db.exec('ALTER TABLE messages ADD COLUMN ocr_amount INTEGER');
+}
+// JID pengirim di grup (peserta), agar nama pembayar bisa dipasangkan walau
+// push name berubah. Untuk obrolan pribadi nilainya sama dengan JID lawan.
+if (!messageColumns.some((column) => column.name === 'sender_jid')) {
+  db.exec('ALTER TABLE messages ADD COLUMN sender_jid TEXT');
+}
+
+// Migrasi kolom kontak untuk placeholder email/kota (data pelanggan).
+const contactColumns = db.prepare('PRAGMA table_info(contacts)').all();
+if (!contactColumns.some((column) => column.name === 'email')) {
+  db.exec('ALTER TABLE contacts ADD COLUMN email TEXT');
+}
+if (!contactColumns.some((column) => column.name === 'city')) {
+  db.exec('ALTER TABLE contacts ADD COLUMN city TEXT');
 }
 
 // Migrasi kolom provider dan status gateway baru.

@@ -2,18 +2,39 @@ import { db } from './db.js';
 import { getSocket } from './devices.js';
 import { fireWebhook } from './webhook.js';
 import {
+  acquireSlot,
+  isDuplicate,
+  isRateLimitError,
+  isTransientError,
+  noteRateLimited,
+  noteSent,
+  pacing as pacingConfig,
+} from './pacing.js';
+import {
   extractMessageContent,
   jidToPhone,
   nowIso,
   uid,
 } from './utils.js';
+import { renderTemplate } from './recipients.js';
+import { saveIncomingMedia, ocrImage, extractAmountsFromOcr } from './media.js';
 
 const inFlight = new Set();
-const lastSendAt = new Map();
 const autoReplyCooldown = new Map();
-const MIN_SEND_GAP_MS = 1500;
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+function deviceById(id) {
+  // Nama/nomor perangkat + email akun pengirim untuk placeholder pengirim.
+  return (
+    db
+      .prepare(
+        `SELECT d.id, d.name, d.phone, u.email AS sender_email
+         FROM devices d JOIN users u ON u.id = d.user_id WHERE d.id = ?`,
+      )
+      .get(id) || null
+  );
+}
+/** Batas penjadwalan ulang otomatis sebelum pesan benar-benar ditandai gagal. */
+const MAX_REQUEUE = Math.max(1, Number(process.env.WA_PACE_MAX_RETRY) || 6);
 
 function rowToMessage(row, device) {
   return {
@@ -119,6 +140,29 @@ async function markFailed(row, device, errorMessage) {
   return updated;
 }
 
+async function deferMessage(row, device, delayMs, reason) {
+  const attempts = (row.attempts || 0) + 1;
+  if (attempts > MAX_REQUEUE) {
+    return markFailed(row, device, `Gagal setelah ${attempts} percobaan: ${reason}`);
+  }
+  const scheduledAt = new Date(Date.now() + Math.max(1000, delayMs)).toISOString();
+  db.prepare(`
+    UPDATE messages
+    SET status = 'scheduled', error = ?, scheduled_at = ?, attempts = ?
+    WHERE id = ?
+  `).run(String(reason).slice(0, 500), scheduledAt, attempts, row.id);
+
+  refreshCampaign(row.campaign_id);
+  const updated = db.prepare('SELECT * FROM messages WHERE id = ?').get(row.id);
+  if (device) {
+    fireWebhook(device, 'message.deferred', {
+      ...rowToMessage(updated, device),
+      reason: String(reason).slice(0, 500),
+    }).catch(() => {});
+  }
+  return updated;
+}
+
 export async function processMessage(messageId) {
   if (inFlight.has(messageId)) return;
   const row = db.prepare('SELECT * FROM messages WHERE id = ?').get(messageId);
@@ -150,10 +194,17 @@ export async function processMessage(messageId) {
       .run(row.id);
     if (claimed.changes === 0) return;
 
-    const last = lastSendAt.get(device.id) || 0;
-    const wait = last + MIN_SEND_GAP_MS - Date.now();
-    if (wait > 0) await sleep(wait);
-    lastSendAt.set(device.id, Date.now());
+    // Ritme: jeda acak, pemanasan, cooldown, kuota, jeda penerima, dan mundur
+    // saat WhatsApp membatasi laju. Bila belum boleh kirim, pesan ditunda
+    // (bukan digagalkan) lalu dicoba lagi pada jadwal baru.
+    const slot = await acquireSlot(device.id, {
+      jid: row.to_jid,
+      campaign: Boolean(row.campaign_id),
+    });
+    if (slot.deferMs) {
+      await deferMessage(row, device, slot.deferMs, `Ditunda: ${slot.reason}`);
+      return;
+    }
 
     try {
       const content = buildContent(row);
@@ -164,16 +215,31 @@ export async function processMessage(messageId) {
       const sentAt = nowIso();
       db.prepare(`
         UPDATE messages
-        SET status = 'sent', error = NULL, sent_at = ?, wa_message_id = ?
+        SET status = 'sent', error = NULL, sent_at = ?, wa_message_id = ?, attempts = 0
         WHERE id = ?
       `).run(sentAt, result?.key?.id || null, row.id);
+
+      noteSent(
+        device.id,
+        row.to_jid,
+        `${row.type}|${row.media_url || ''}|${row.body || ''}`,
+      );
 
       refreshCampaign(row.campaign_id);
       const updated = db.prepare('SELECT * FROM messages WHERE id = ?').get(row.id);
       fireWebhook(device, 'message.sent', rowToMessage(updated, device)).catch(() => {});
     } catch (error) {
       const message = error?.message || 'Gagal mengirim pesan.';
-      await markFailed(row, device, message);
+      if (isRateLimitError(error)) {
+        // WhatsApp membalas batas laju: mundur eksponensial untuk seluruh
+        // perangkat, lalu jadwalkan ulang pesan ini (jangan ditandai gagal).
+        const backoff = noteRateLimited(device.id);
+        await deferMessage(row, device, backoff, `Batas laju WhatsApp; mundur ${Math.round(backoff / 1000)} dtk`);
+      } else if (isTransientError(error)) {
+        await deferMessage(row, device, 15000 + Math.random() * 20000, message);
+      } else {
+        await markFailed(row, device, message);
+      }
     }
   } finally {
     inFlight.delete(messageId);
@@ -203,9 +269,9 @@ export async function processDue() {
         `)
         .all(nowIso());
 
-      for (const item of due) {
-        await processMessage(item.id);
-      }
+      // Kirim paralel antar-perangkat (tiap perangkat tetap berurutan lewat
+      // kunci ritme); satu nomor yang sedang cooldown tidak memblokir nomor lain.
+      await Promise.allSettled(due.map((item) => processMessage(item.id)));
 
       db.prepare(`
         UPDATE campaigns
@@ -236,6 +302,7 @@ export function scheduleMessages({
   mediaUrl = null,
   startAt = new Date(),
   delaySeconds = 0,
+  vars = null,
 }) {
   const start = startAt instanceof Date ? startAt : new Date(startAt || Date.now());
   const createdAt = nowIso();
@@ -249,31 +316,66 @@ export function scheduleMessages({
     )
   `);
 
+  // Rotasi perangkat: `deviceId` boleh array (semua perangkat terhubung milik
+  // pengirim) agar volume tinggi tersebar ke beberapa nomor.
+  const deviceList = (Array.isArray(deviceId) ? deviceId : [deviceId]).filter(Boolean);
+  // Pencegah duplikat hanya relevan untuk jadwal dekat; jadwal jauh (mis.
+  // siaran besok pagi) tidak memengaruhi jendela hari ini.
+  const dedupeActive = start.getTime() <= Date.now() + pacingConfig.dedupeWindowMs;
+
   const rows = [];
+  let skipped = 0;
   const transaction = db.transaction(() => {
     for (let index = 0; index < recipients.length; index += 1) {
       const recipient = recipients[index];
       const scheduledAt = new Date(
         start.getTime() + index * Math.max(0, delaySeconds) * 1000,
-      ).toISOString();
+      );
+      const rowDeviceId = deviceList[rows.length % deviceList.length];
+      const deviceRow = rowDeviceId ? deviceById(rowDeviceId) : null;
+      // Render placeholder saat diantrekan. Waktu dipakai dari scheduled_at
+      // (waktu rencana kirim) supaya tanggal/waktu sesuai jadwal siaran.
+      const renderedBody = renderTemplate(recipient.body ?? body, {
+        recipient,
+        device: deviceRow,
+        sender: { email: deviceRow?.sender_email },
+        vars: recipient.vars ? { ...(vars || {}), ...recipient.vars } : vars,
+        now: scheduledAt,
+      });
       const row = {
         id: uid('msg'),
         user_id: userId,
-        device_id: deviceId,
+        device_id: rowDeviceId,
         campaign_id: campaignId,
         type,
         to_jid: recipient.jid,
         to_name: recipient.name || null,
-        body: recipient.body ?? body,
+        body: renderedBody,
         media_url: mediaUrl,
-        scheduled_at: scheduledAt,
+        scheduled_at: scheduledAt.toISOString(),
         created_at: createdAt,
       };
+
+      // Lewati isi identik ke penerima sama dari perangkat sama dalam jendela
+      // waktu — pelindung dari pengiriman ulang tak sengaja (blast ganda).
+      if (
+        dedupeActive &&
+        isDuplicate(
+          row.device_id,
+          row.to_jid,
+          `${type}|${mediaUrl || ''}|${row.body || ''}`,
+        )
+      ) {
+        skipped += 1;
+        continue;
+      }
+
       insert.run(row);
       rows.push(row);
     }
   });
   transaction();
+  rows.skipped = skipped;
   return rows;
 }
 
@@ -325,7 +427,10 @@ async function maybeAutoReply(device, remoteJid, text, pushName) {
   if (Date.now() - last < 15000) return;
   autoReplyCooldown.set(cooldownKey, Date.now());
 
-  const reply = rule.response.replaceAll('{{nama}}', pushName || 'Kak');
+  const reply = renderTemplate(rule.response, {
+    recipient: { name: pushName || jidToPhone(remoteJid), phone: jidToPhone(remoteJid) },
+    device,
+  });
   try {
     const sent = await socks.sendMessage(remoteJid, { text: reply });
     const now = nowIso();
@@ -379,11 +484,12 @@ export async function handleIncoming(deviceId, payload) {
         : nowIso();
 
     const id = uid('msg');
+    const senderJid = key.participant || key.participantAlt || null;
     db.prepare(`
       INSERT INTO messages (
         id, user_id, device_id, campaign_id, direction, type, to_jid, to_name,
-        body, status, wa_message_id, created_at
-      ) VALUES (?, ?, ?, NULL, 'in', ?, ?, ?, ?, 'received', ?, ?)
+        body, status, wa_message_id, sender_jid, created_at
+      ) VALUES (?, ?, ?, NULL, 'in', ?, ?, ?, ?, 'received', ?, ?, ?)
     `).run(
       id,
       device.user_id,
@@ -393,8 +499,41 @@ export async function handleIncoming(deviceId, payload) {
       pushName || jidToPhone(remoteJid),
       content.text,
       key.id || null,
+      senderJid,
       createdAt,
     );
+
+    // Unduh media masuk (gambar bukti transfer dll.) lalu jalankan OCR untuk
+    // mengekstrak nominal. Best-effort: kegagalan tidak menghalangi pesan.
+    if (content.type !== 'text') {
+      saveIncomingMedia(device.id, incoming, key.id)
+        .then(async (saved) => {
+          if (!saved) return;
+          const fields = ['media_url = ?'];
+          const params = [saved.media_url];
+          if (saved.kind) {
+            fields.push('type = ?');
+            params.push(saved.kind);
+          }
+          if (saved.kind === 'image') {
+            const ocr = await ocrImage(saved.absPath);
+            if (ocr) {
+              if (ocr.text) {
+                fields.push('ocr_text = ?');
+                params.push(ocr.text);
+              }
+              const best = ocr.amounts.find((n) => n >= 1000);
+              if (best) {
+                fields.push('ocr_amount = ?');
+                params.push(best);
+              }
+            }
+          }
+          params.push(id);
+          db.prepare(`UPDATE messages SET ${fields.join(', ')} WHERE id = ?`).run(...params);
+        })
+        .catch((error) => console.error('[tristan] Media masuk gagal diproses:', error.message));
+    }
 
     const row = db.prepare('SELECT * FROM messages WHERE id = ?').get(id);
     fireWebhook(device, 'message.incoming', {

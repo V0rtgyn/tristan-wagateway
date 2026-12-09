@@ -84,13 +84,7 @@ router.post('/', (req, res) => {
     userId: req.user.id,
     deviceId: device.id,
     campaignId,
-    recipients: recipients.map((recipient) => ({
-      ...recipient,
-      body: message
-        .replaceAll('{{nama}}', recipient.name ? recipient.name.split(' ')[0] : 'Kak')
-        .replaceAll('{{name}}', recipient.name ? recipient.name.split(' ')[0] : 'Kak')
-        .replaceAll('{{phone}}', recipient.phone || ''),
-    })),
+    recipients,
     body: message,
     startAt,
     delaySeconds,
