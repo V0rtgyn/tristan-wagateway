@@ -168,6 +168,9 @@ const userColumns = db.prepare('PRAGMA table_info(users)').all();
 if (!userColumns.some((column) => column.name === 'is_admin')) {
   db.exec('ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0');
 }
+if (!userColumns.some((column) => column.name === 'token_version')) {
+  db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0');
+}
 if (!userColumns.some((column) => column.name === 'is_demo')) {
   db.exec('ALTER TABLE users ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0');
 }
@@ -213,9 +216,11 @@ if (!paymentColumns.some((column) => column.name === 'tristanpay_status')) {
   db.exec('ALTER TABLE payments ADD COLUMN tristanpay_status TEXT');
 }
 
-// Pemilik platform ditentukan lewat OWNER_EMAIL dan otomatis dipromosikan.
+// Bootstrap pemilik platform: OWNER_EMAIL hanya dipromosikan selama belum ada
+// admin sama sekali. Email bisa diganti tanpa verifikasi, jadi setelah owner
+// ada, admin tambahan hanya lewat aksi DB eksplisit.
 const ownerEmail = String(process.env.OWNER_EMAIL || '').trim().toLowerCase();
-if (ownerEmail) {
+if (ownerEmail && !db.prepare('SELECT 1 FROM users WHERE is_admin = 1').get()) {
   db.prepare('UPDATE users SET is_admin = 1 WHERE email = ?').run(ownerEmail);
 }
 
@@ -224,8 +229,14 @@ db.prepare("UPDATE messages SET status = 'scheduled' WHERE status = 'sending'").
 
 const demoSeeded = db.prepare('SELECT COUNT(*) AS count FROM users').get().count > 0;
 
-if (!demoSeeded && process.env.SEED_DEMO !== 'false') {
-  seedDemo();
+// Data demo hanya untuk pengembangan lokal: harus diaktifkan eksplisit dan
+// tidak pernah dibuat di produksi.
+if (!demoSeeded && process.env.SEED_DEMO === 'true') {
+  if (process.env.NODE_ENV === 'production') {
+    console.warn('[tristan] SEED_DEMO diabaikan karena NODE_ENV=production.');
+  } else {
+    seedDemo();
+  }
 }
 
 // Akun demo bawaan tidak dihitung sebagai pelanggan pada laporan keuangan.
@@ -297,6 +308,8 @@ function seedDemo() {
   const mktDeviceId = 'dev_demo_marketing';
   const promoCampaignId = 'cmp_demo_promo';
   const followUpCampaignId = 'cmp_demo_followup';
+  // Kata sandi dan token acak tiap seed; tidak ada kredensial tetap di kode.
+  const demoPassword = randomToken('demo');
 
   const templates = [
     {
@@ -376,7 +389,7 @@ function seedDemo() {
       demoUserId,
       'Tristan Demo',
       'demo@tristan.id',
-      bcrypt.hashSync('demo123', 10),
+      bcrypt.hashSync(demoPassword, 10),
       'pro',
       daysAgo(24),
     );
@@ -387,7 +400,7 @@ function seedDemo() {
       name: 'CS Utama',
       phone: '6281234567890',
       status: 'disconnected',
-      token: 'twg_demo_cs_9Xk2mQ7r',
+      token: randomToken(),
       webhook_url: '',
       webhook_secret: randomToken('whsec'),
       connected_at: null,
@@ -401,7 +414,7 @@ function seedDemo() {
       name: 'Marketing',
       phone: '6289876543210',
       status: 'disconnected',
-      token: 'twg_demo_mkt_4Lm8pR2s',
+      token: randomToken(),
       webhook_url: '',
       webhook_secret: randomToken('whsec'),
       connected_at: null,
@@ -619,7 +632,7 @@ function seedDemo() {
   });
 
   seed();
-  console.log('[tristan] Data demo dibuat → login: demo@tristan.id / demo123');
+  console.log(`[tristan] Data demo dibuat → login: demo@tristan.id / ${demoPassword}`);
 }
 
 export { db, displayPhone };

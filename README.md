@@ -81,15 +81,11 @@ cd /root/wagateway
 
 ### Akun demo
 
-| Email | Kata sandi |
-| --- | --- |
-| `demo@tristan.id` | `demo123` |
-
-Akun demo berisi contoh perangkat, pesan, kampanye, kontak, template, dan aturan auto-reply. Hapus folder `data/` lalu restart server untuk membuat ulang data demo dari nol. Set `SEED_DEMO=false` untuk menonaktifkannya.
+Untuk pengembangan lokal, set `SEED_DEMO=true` (dan `NODE_ENV` bukan `production`) sebelum menjalankan server dengan database kosong. Server membuat akun `demo@tristan.id` berisi contoh perangkat, pesan, kampanye, kontak, template, dan aturan auto-reply, lalu mencetak kata sandi acaknya di log. Akun demo tidak pernah dibuat di produksi.
 
 ### Panel Owner
 
-Set `OWNER_EMAIL` ke email pemilik platform di `.env`, lalu restart layanan. Akun dengan email tersebut otomatis mendapat akses **Panel Owner** di `/app/owner`, dan akun baru yang mendaftar dengan email itu langsung menjadi owner.
+Set `OWNER_EMAIL` ke email pemilik platform di `.env`, lalu restart layanan. Selama belum ada admin, akun dengan email tersebut dipromosikan saat server start dan mendapat akses **Panel Owner** di `/app/owner`. Daftarkan akun owner dulu, lalu restart layanan. Setelah ada admin, `OWNER_EMAIL` tidak lagi mempromosikan siapa pun; mendaftar dengan email itu juga tidak memberi akses owner.
 
 Panel Owner menampilkan ringkasan lintas pengguna: total pengguna dan perangkat, lalu lintas pesan 14 hari, tingkat keberhasilan pengiriman, kesehatan runtime (uptime, memori, ukuran database, sesi WhatsApp), distribusi paket, pengguna teraktif, daftar pengguna, seluruh perangkat, serta log pesan platform. Pemilik juga dapat mengubah paket pengguna langsung dari tabel.
 
@@ -97,7 +93,7 @@ Akses ini dilindungi di server: seluruh endpoint `/api/admin/*` menolak akun non
 
 ```bash
 # Promosikan akun yang sudah terdaftar tanpa mengubah data lain
-# (cukup set OWNER_EMAIL lalu restart)
+# (set OWNER_EMAIL lalu restart; hanya berlaku selama belum ada admin)
 OWNER_EMAIL=owner@tristan.center
 ```
 
@@ -152,15 +148,16 @@ Tombol tema tersedia di navbar landing page, halaman masuk/daftar, header dashbo
 | Variabel | Default | Keterangan |
 | --- | --- | --- |
 | `PORT` | `3210` | Port server HTTP. |
+| `HOST` | `127.0.0.1` | Alamat bind server. Set `0.0.0.0` hanya jika memang perlu diakses langsung dari jaringan. |
 | `NODE_ENV` | `development` | Set `production` untuk cache aset statis. |
 | `JWT_SECRET` | — | Secret penandatangan JWT. **Wajib diganti** di produksi. |
 | `DATA_DIR` | `./data` | Lokasi database SQLite. |
 | `SESSION_DIR` | `./sessions` | Lokasi sesi Baileys per perangkat. |
-| `SEED_DEMO` | `true` | Seed akun dan data demo saat database kosong. |
-| `OWNER_EMAIL` | — | Email pemilik platform yang otomatis mendapat akses Panel Owner. |
+| `SEED_DEMO` | `false` | Set `true` untuk seed akun dan data demo saat database kosong (diabaikan bila `NODE_ENV=production`). |
+| `OWNER_EMAIL` | — | Email pemilik platform; dipromosikan saat start hanya jika belum ada admin. |
 | `COOKIE_SECURE` | `false` | Set `true` bila diakses lewat HTTPS. |
 | `CORS_ORIGIN` | semua | Daftar origin dipisah koma, opsional. |
-| `TRUST_PROXY` | `false` | Set `true` jika berada di belakang reverse proxy. |
+| `TRUST_PROXY` | `false` | Set `true` jika berada di belakang reverse proxy di host yang sama (hanya proxy loopback yang dipercaya). |
 | `TURNSTILE_SITE_KEY` | — | Site key Cloudflare Turnstile (publik). |
 | `TURNSTILE_SECRET_KEY` | — | Secret key Cloudflare Turnstile (server saja). |
 | `SUIPAY_API_KEY` | — | API key SUIPAY untuk membuat pembayaran (server saja). |

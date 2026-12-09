@@ -603,7 +603,7 @@ export default function Landing() {
                 <span className="grid h-6 w-6 place-items-center rounded-full bg-brand-50 text-brand-600">
                   <Send className="h-3 w-3" />
                 </span>
-                Coba akun demo
+                Masuk ke dashboard
               </Link>
             </div>
 
@@ -959,7 +959,6 @@ export default function Landing() {
                 title: 'Sumber daya',
                 links: [
                   ['Dokumentasi API', '/login'],
-                  ['Akun demo', '/login'],
                   ['Status layanan', '#api'],
                   ['FAQ', '#'],
                 ],

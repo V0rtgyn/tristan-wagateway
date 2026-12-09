@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import pino from 'pino';
+import { safeRequest } from './ssrf.js';
 
 const log = pino({ level: process.env.BAILEYS_LOG === 'info' ? 'info' : 'warn' });
 
@@ -28,7 +29,7 @@ export async function fireWebhook(device, event, data) {
     .digest('hex');
 
   try {
-    const response = await fetch(device.webhook_url, {
+    const response = await safeRequest(device.webhook_url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -37,9 +38,11 @@ export async function fireWebhook(device, event, data) {
         'X-Tristan-Signature': signature,
       },
       body,
-      signal: AbortSignal.timeout(8000),
+      timeoutMs: 8000,
+      maxBytes: 64 * 1024,
+      maxRedirects: 0,
     });
-    if (!response.ok) {
+    if (response.status < 200 || response.status >= 300) {
       log.warn({ event, status: response.status }, 'Webhook merespons dengan status non-2xx');
     }
   } catch (error) {

@@ -5,7 +5,9 @@ import { db, recordPlanHistory } from '../db.js';
 import {
   clearAuthCookie,
   publicUser,
+  readSessionUserId,
   requireAuth,
+  revokeSessions,
   setAuthCookie,
   signToken,
 } from '../auth.js';
@@ -40,8 +42,8 @@ router.post('/register', registerLimiter, async (req, res) => {
   assert(name.length >= 2, 400, 'Nama minimal 2 karakter.', { name: 'Nama minimal 2 karakter.' });
   assert(name.length <= 80, 400, 'Nama terlalu panjang.', { name: 'Maksimal 80 karakter.' });
   assert(isValidEmail(email), 400, 'Format email tidak valid.', { email: 'Format email tidak valid.' });
-  assert(password.length >= 6, 400, 'Kata sandi minimal 6 karakter.', {
-    password: 'Kata sandi minimal 6 karakter.',
+  assert(password.length >= 8, 400, 'Kata sandi minimal 8 karakter.', {
+    password: 'Kata sandi minimal 8 karakter.',
   });
 
   const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
@@ -50,12 +52,11 @@ router.post('/register', registerLimiter, async (req, res) => {
   const id = uid('usr');
   const createdAt = nowIso();
   const hash = await bcrypt.hash(password, 10);
-  const ownerEmail = String(process.env.OWNER_EMAIL || '').trim().toLowerCase();
-  const isOwner = Boolean(ownerEmail) && email === ownerEmail;
 
+  // Tidak ada promosi admin saat daftar: email belum terverifikasi.
   db.prepare(
     'INSERT INTO users (id, name, email, password_hash, plan, is_admin, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-  ).run(id, name, email, hash, isOwner ? 'business' : 'free', isOwner ? 1 : 0, createdAt);
+  ).run(id, name, email, hash, 'free', 0, createdAt);
 
   db.prepare(
     'INSERT INTO templates (id, user_id, name, body, category, created_at) VALUES (?, ?, ?, ?, ?, ?)',
@@ -68,10 +69,7 @@ router.post('/register', registerLimiter, async (req, res) => {
     createdAt,
   );
 
-  recordPlanHistory(id, null, isOwner ? 'business' : 'free', {
-    source: isOwner ? 'owner' : 'signup',
-    createdAt,
-  });
+  recordPlanHistory(id, null, 'free', { source: 'signup', createdAt });
 
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
   setAuthCookie(res, signToken(user));
@@ -96,6 +94,8 @@ router.post('/login', loginLimiter, async (req, res) => {
 });
 
 router.post('/logout', (req, res) => {
+  const userId = readSessionUserId(req);
+  if (userId) revokeSessions(userId);
   clearAuthCookie(res);
   res.json({ ok: true, data: { message: 'Berhasil keluar.' } });
 });
@@ -125,8 +125,8 @@ router.post('/password', requireAuth, async (req, res) => {
   const current = String(req.body?.current_password || '');
   const next = String(req.body?.new_password || '');
   assert(current, 400, 'Kata sandi saat ini wajib diisi.');
-  assert(next.length >= 6, 400, 'Kata sandi baru minimal 6 karakter.', {
-    new_password: 'Minimal 6 karakter.',
+  assert(next.length >= 8, 400, 'Kata sandi baru minimal 8 karakter.', {
+    new_password: 'Minimal 8 karakter.',
   });
 
   const valid = await bcrypt.compare(current, req.user.password_hash);
@@ -136,6 +136,9 @@ router.post('/password', requireAuth, async (req, res) => {
 
   const hash = await bcrypt.hash(next, 10);
   db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hash, req.user.id);
+  // Sesi lain (mis. cookie yang dicuri) gugur; sesi ini diberi token baru.
+  revokeSessions(req.user.id);
+  setAuthCookie(res, signToken(db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id)));
   res.json({ ok: true, data: { message: 'Kata sandi berhasil diperbarui.' } });
 });
 

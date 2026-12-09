@@ -8,9 +8,10 @@ import { resolveRecipients } from '../recipients.js';
 import {
   assert,
   clampInt,
-  isValidHttpUrl,
+  httpError,
   parseDate,
 } from '../utils.js';
+import { assertSafeUrl } from '../ssrf.js';
 
 const router = express.Router();
 const MESSAGE_TYPES = ['text', 'image', 'video', 'audio', 'document'];
@@ -35,7 +36,9 @@ router.post('/', deviceTokenAuth, async (req, res) => {
   } else {
     assert(resolvedMedia, 400, 'Parameter url wajib diisi untuk mengirim media.');
     if (!/^data:/i.test(resolvedMedia)) {
-      assert(isValidHttpUrl(resolvedMedia), 400, 'Parameter url harus berupa URL http(s) yang valid.');
+      await assertSafeUrl(resolvedMedia).catch((error) => {
+        throw httpError(400, `Parameter url tidak diizinkan: ${error.message}`);
+      });
     }
   }
 
