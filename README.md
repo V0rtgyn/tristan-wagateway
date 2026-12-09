@@ -81,11 +81,7 @@ cd /root/wagateway
 
 ### Akun demo
 
-| Email | Kata sandi |
-| --- | --- |
-| `demo@tristan.id` | `demo123` |
-
-Akun demo berisi contoh perangkat, pesan, kampanye, kontak, template, dan aturan auto-reply. Hapus folder `data/` lalu restart server untuk membuat ulang data demo dari nol. Set `SEED_DEMO=false` untuk menonaktifkannya.
+Untuk pengembangan lokal, set `SEED_DEMO=true` (dan `NODE_ENV` bukan `production`) sebelum menjalankan server dengan database kosong. Server membuat akun `demo@tristan.id` berisi contoh perangkat, pesan, kampanye, kontak, template, dan aturan auto-reply, lalu mencetak kata sandi acaknya di log. Akun demo tidak pernah dibuat di produksi.
 
 ### Panel Owner
 
@@ -156,7 +152,7 @@ Tombol tema tersedia di navbar landing page, halaman masuk/daftar, header dashbo
 | `JWT_SECRET` | — | Secret penandatangan JWT. **Wajib diganti** di produksi. |
 | `DATA_DIR` | `./data` | Lokasi database SQLite. |
 | `SESSION_DIR` | `./sessions` | Lokasi sesi Baileys per perangkat. |
-| `SEED_DEMO` | `true` | Seed akun dan data demo saat database kosong. |
+| `SEED_DEMO` | `false` | Set `true` untuk seed akun dan data demo saat database kosong (diabaikan bila `NODE_ENV=production`). |
 | `OWNER_EMAIL` | — | Email pemilik platform yang otomatis mendapat akses Panel Owner. |
 | `COOKIE_SECURE` | `false` | Set `true` bila diakses lewat HTTPS. |
 | `CORS_ORIGIN` | semua | Daftar origin dipisah koma, opsional. |
