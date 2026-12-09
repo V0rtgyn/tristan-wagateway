@@ -8,7 +8,8 @@ import {
   removeDevice,
   requestPairingCode,
 } from '../devices.js';
-import { assert, httpError, isValidHttpUrl, nowIso, randomToken } from '../utils.js';
+import { assert, httpError, nowIso, randomToken } from '../utils.js';
+import { assertSafeUrl } from '../ssrf.js';
 import { getPlan } from '../plans.js';
 
 const router = express.Router();
@@ -81,7 +82,7 @@ router.post('/', (req, res) => {
   res.status(201).json({ ok: true, data: { device } });
 });
 
-router.patch('/:id', (req, res) => {
+router.patch('/:id', async (req, res) => {
   const device = getOwnedDevice(req, req.params.id);
   const fields = [];
   const params = { id: device.id };
@@ -95,7 +96,11 @@ router.patch('/:id', (req, res) => {
 
   if (typeof req.body?.webhook_url === 'string') {
     const url = req.body.webhook_url.trim();
-    if (url) assert(isValidHttpUrl(url), 400, 'URL webhook harus berupa http:// atau https:// yang valid.');
+    if (url) {
+      await assertSafeUrl(url).catch((error) => {
+        throw httpError(400, `URL webhook tidak diizinkan: ${error.message}`);
+      });
+    }
     fields.push('webhook_url = @webhook_url');
     params.webhook_url = url || null;
   }

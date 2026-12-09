@@ -6,10 +6,10 @@ import {
   assert,
   clampInt,
   httpError,
-  isValidHttpUrl,
   nowIso,
   parseDate,
 } from '../utils.js';
+import { assertSafeUrl } from '../ssrf.js';
 
 const router = express.Router();
 
@@ -112,8 +112,8 @@ router.post('/send', async (req, res) => {
       media_url: 'URL media wajib diisi.',
     });
     if (!/^data:/i.test(mediaUrl)) {
-      assert(isValidHttpUrl(mediaUrl), 400, 'URL media harus berupa http:// atau https:// yang valid.', {
-        media_url: 'Format URL tidak valid.',
+      await assertSafeUrl(mediaUrl).catch((error) => {
+        throw httpError(400, `URL media tidak diizinkan: ${error.message}`, { media_url: error.message });
       });
     }
   }

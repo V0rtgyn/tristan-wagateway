@@ -18,6 +18,7 @@ import {
 } from './utils.js';
 import { renderTemplate } from './recipients.js';
 import { saveIncomingMedia, ocrImage, extractAmountsFromOcr } from './media.js';
+import { fetchMedia } from './ssrf.js';
 
 const inFlight = new Set();
 const autoReplyCooldown = new Map();
@@ -56,17 +57,18 @@ function rowToMessage(row, device) {
   };
 }
 
-function mediaSource(url) {
+async function mediaSource(url) {
   if (!url) return null;
   if (/^data:[^;]+;base64,/i.test(url)) {
     const base64 = url.split(',')[1];
     return Buffer.from(base64, 'base64');
   }
-  return { url };
+  // Diunduh sendiri (bukan { url } ke Baileys) agar tujuan diperiksa terhadap SSRF.
+  return fetchMedia(url);
 }
 
-function buildContent(row) {
-  const media = row.media_url ? mediaSource(row.media_url) : null;
+async function buildContent(row) {
+  const media = row.media_url ? await mediaSource(row.media_url) : null;
   const caption = row.body || undefined;
   const fileName = (() => {
     try {
@@ -207,7 +209,7 @@ export async function processMessage(messageId) {
     }
 
     try {
-      const content = buildContent(row);
+      const content = await buildContent(row);
       if (row.type === 'text' && !row.body?.trim()) {
         throw new Error('Isi pesan kosong.');
       }
