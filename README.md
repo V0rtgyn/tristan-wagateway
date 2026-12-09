@@ -148,6 +148,7 @@ Tombol tema tersedia di navbar landing page, halaman masuk/daftar, header dashbo
 | Variabel | Default | Keterangan |
 | --- | --- | --- |
 | `PORT` | `3210` | Port server HTTP. |
+| `HOST` | `127.0.0.1` | Alamat bind server. Set `0.0.0.0` hanya jika memang perlu diakses langsung dari jaringan. |
 | `NODE_ENV` | `development` | Set `production` untuk cache aset statis. |
 | `JWT_SECRET` | — | Secret penandatangan JWT. **Wajib diganti** di produksi. |
 | `DATA_DIR` | `./data` | Lokasi database SQLite. |
@@ -156,7 +157,7 @@ Tombol tema tersedia di navbar landing page, halaman masuk/daftar, header dashbo
 | `OWNER_EMAIL` | — | Email pemilik platform yang otomatis mendapat akses Panel Owner. |
 | `COOKIE_SECURE` | `false` | Set `true` bila diakses lewat HTTPS. |
 | `CORS_ORIGIN` | semua | Daftar origin dipisah koma, opsional. |
-| `TRUST_PROXY` | `false` | Set `true` jika berada di belakang reverse proxy. |
+| `TRUST_PROXY` | `false` | Set `true` jika berada di belakang reverse proxy di host yang sama (hanya proxy loopback yang dipercaya). |
 | `TURNSTILE_SITE_KEY` | — | Site key Cloudflare Turnstile (publik). |
 | `TURNSTILE_SECRET_KEY` | — | Secret key Cloudflare Turnstile (server saja). |
 | `SUIPAY_API_KEY` | — | API key SUIPAY untuk membuat pembayaran (server saja). |

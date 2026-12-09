@@ -26,11 +26,14 @@ import sendRouter, { deviceInfoHandler, deviceInboxHandler } from './routes/publ
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3210;
+// Default hanya loopback: akses publik lewat nginx/cloudflared di host yang sama.
+const HOST = process.env.HOST || '127.0.0.1';
 const DIST_DIR = path.resolve(process.env.DIST_DIR || './dist');
 const MEDIA_DIR = path.resolve(process.env.MEDIA_DIR || './media/inbox');
 
 app.disable('x-powered-by');
-if (process.env.TRUST_PROXY === 'true') app.set('trust proxy', 1);
+// Hanya percaya X-Forwarded-For dari proxy lokal (nginx), bukan dari klien LAN.
+if (process.env.TRUST_PROXY === 'true') app.set('trust proxy', 'loopback');
 
 app.use(
   cors({
@@ -158,10 +161,10 @@ app.use((error, req, res, next) => {
   });
 });
 
-const server = app.listen(PORT, '0.0.0.0', () => {
+const server = app.listen(PORT, HOST, () => {
   console.log('');
   console.log('  █ Tristan Whatsapp Gateway');
-  console.log(`  ▸ API & dashboard : http://localhost:${PORT}`);
+  console.log(`  ▸ API & dashboard : http://${HOST}:${PORT}`);
   console.log(`  ▸ Database        : ${path.resolve(process.env.DATA_DIR || './data')}/tristan.db`);
   console.log('');
   try {
