@@ -216,9 +216,11 @@ if (!paymentColumns.some((column) => column.name === 'tristanpay_status')) {
   db.exec('ALTER TABLE payments ADD COLUMN tristanpay_status TEXT');
 }
 
-// Pemilik platform ditentukan lewat OWNER_EMAIL dan otomatis dipromosikan.
+// Bootstrap pemilik platform: OWNER_EMAIL hanya dipromosikan selama belum ada
+// admin sama sekali. Email bisa diganti tanpa verifikasi, jadi setelah owner
+// ada, admin tambahan hanya lewat aksi DB eksplisit.
 const ownerEmail = String(process.env.OWNER_EMAIL || '').trim().toLowerCase();
-if (ownerEmail) {
+if (ownerEmail && !db.prepare('SELECT 1 FROM users WHERE is_admin = 1').get()) {
   db.prepare('UPDATE users SET is_admin = 1 WHERE email = ?').run(ownerEmail);
 }
 

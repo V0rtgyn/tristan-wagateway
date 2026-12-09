@@ -52,12 +52,11 @@ router.post('/register', registerLimiter, async (req, res) => {
   const id = uid('usr');
   const createdAt = nowIso();
   const hash = await bcrypt.hash(password, 10);
-  const ownerEmail = String(process.env.OWNER_EMAIL || '').trim().toLowerCase();
-  const isOwner = Boolean(ownerEmail) && email === ownerEmail;
 
+  // Tidak ada promosi admin saat daftar: email belum terverifikasi.
   db.prepare(
     'INSERT INTO users (id, name, email, password_hash, plan, is_admin, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-  ).run(id, name, email, hash, isOwner ? 'business' : 'free', isOwner ? 1 : 0, createdAt);
+  ).run(id, name, email, hash, 'free', 0, createdAt);
 
   db.prepare(
     'INSERT INTO templates (id, user_id, name, body, category, created_at) VALUES (?, ?, ?, ?, ?, ?)',
@@ -70,10 +69,7 @@ router.post('/register', registerLimiter, async (req, res) => {
     createdAt,
   );
 
-  recordPlanHistory(id, null, isOwner ? 'business' : 'free', {
-    source: isOwner ? 'owner' : 'signup',
-    createdAt,
-  });
+  recordPlanHistory(id, null, 'free', { source: 'signup', createdAt });
 
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
   setAuthCookie(res, signToken(user));

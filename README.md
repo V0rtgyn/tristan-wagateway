@@ -85,7 +85,7 @@ Untuk pengembangan lokal, set `SEED_DEMO=true` (dan `NODE_ENV` bukan `production
 
 ### Panel Owner
 
-Set `OWNER_EMAIL` ke email pemilik platform di `.env`, lalu restart layanan. Akun dengan email tersebut otomatis mendapat akses **Panel Owner** di `/app/owner`, dan akun baru yang mendaftar dengan email itu langsung menjadi owner.
+Set `OWNER_EMAIL` ke email pemilik platform di `.env`, lalu restart layanan. Selama belum ada admin, akun dengan email tersebut dipromosikan saat server start dan mendapat akses **Panel Owner** di `/app/owner`. Daftarkan akun owner dulu, lalu restart layanan. Setelah ada admin, `OWNER_EMAIL` tidak lagi mempromosikan siapa pun; mendaftar dengan email itu juga tidak memberi akses owner.
 
 Panel Owner menampilkan ringkasan lintas pengguna: total pengguna dan perangkat, lalu lintas pesan 14 hari, tingkat keberhasilan pengiriman, kesehatan runtime (uptime, memori, ukuran database, sesi WhatsApp), distribusi paket, pengguna teraktif, daftar pengguna, seluruh perangkat, serta log pesan platform. Pemilik juga dapat mengubah paket pengguna langsung dari tabel.
 
@@ -93,7 +93,7 @@ Akses ini dilindungi di server: seluruh endpoint `/api/admin/*` menolak akun non
 
 ```bash
 # Promosikan akun yang sudah terdaftar tanpa mengubah data lain
-# (cukup set OWNER_EMAIL lalu restart)
+# (set OWNER_EMAIL lalu restart; hanya berlaku selama belum ada admin)
 OWNER_EMAIL=owner@tristan.center
 ```
 
@@ -154,7 +154,7 @@ Tombol tema tersedia di navbar landing page, halaman masuk/daftar, header dashbo
 | `DATA_DIR` | `./data` | Lokasi database SQLite. |
 | `SESSION_DIR` | `./sessions` | Lokasi sesi Baileys per perangkat. |
 | `SEED_DEMO` | `false` | Set `true` untuk seed akun dan data demo saat database kosong (diabaikan bila `NODE_ENV=production`). |
-| `OWNER_EMAIL` | — | Email pemilik platform yang otomatis mendapat akses Panel Owner. |
+| `OWNER_EMAIL` | — | Email pemilik platform; dipromosikan saat start hanya jika belum ada admin. |
 | `COOKIE_SECURE` | `false` | Set `true` bila diakses lewat HTTPS. |
 | `CORS_ORIGIN` | semua | Daftar origin dipisah koma, opsional. |
 | `TRUST_PROXY` | `false` | Set `true` jika berada di belakang reverse proxy di host yang sama (hanya proxy loopback yang dipercaya). |
