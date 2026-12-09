@@ -205,7 +205,8 @@ if (!contactColumns.some((column) => column.name === 'city')) {
 }
 
 // Migrasi kolom provider dan status gateway baru.
-const paymentColumns = db.prepare('PRAGMA table_info(payments)').all();if (!paymentColumns.some((column) => column.name === 'provider')) {
+const paymentColumns = db.prepare('PRAGMA table_info(payments)').all();
+if (!paymentColumns.some((column) => column.name === 'provider')) {
   db.exec("ALTER TABLE payments ADD COLUMN provider TEXT NOT NULL DEFAULT 'suipay'");
 }
 if (!paymentColumns.some((column) => column.name === 'tristanpay_status')) {
