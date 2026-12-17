@@ -23,6 +23,7 @@ import statsRouter from './routes/stats.js';
 import adminRouter from './routes/admin.js';
 import billingRouter from './routes/billing.js';
 import sendRouter, { deviceInfoHandler, deviceInboxHandler } from './routes/public.js';
+import { attachRlRadiusWebSocket, rlRadiusRouter } from './rlradius.js';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3210;
@@ -62,7 +63,14 @@ app.use(express.json({
     req.rawBody = buf.toString('utf8');
   },
 }));
-app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+app.use(express.urlencoded({
+  extended: true,
+  limit: '1mb',
+  verify: (req, res, buf) => {
+    // RLRADIUS dapat mengirim form-urlencoded; simpan body mentah untuk tanda tangan.
+    if (typeof req.rawBody === 'undefined') req.rawBody = buf.toString('utf8');
+  },
+}));
 app.use(cookieParser());
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -107,6 +115,9 @@ app.use('/send', publicLimiter, sendRouter);
 app.use('/api/v1/send', publicLimiter, sendRouter);
 app.get('/api/v1/device', publicLimiter, deviceTokenAuth, deviceInfoHandler);
 app.get('/api/v1/inbox', publicLimiter, deviceTokenAuth, deviceInboxHandler);
+
+// Integrasi vendor ON-PREMISE RLRADIUS (header X-Rl-Trace + X-Rl-Token).
+app.use('/send-message', publicLimiter, rlRadiusRouter);
 
 // Media masuk (bukti transfer dll.). Dilayani dari direktori privat dengan
 // autentikasi token perangkat agar tidak dapat diakses publik sembarangan.
@@ -194,6 +205,8 @@ const server = app.listen(PORT, HOST, () => {
   restoreSessions();
   startScheduler();
 });
+
+attachRlRadiusWebSocket(server);
 
 const planExpiryTimer = setInterval(() => {
   try {

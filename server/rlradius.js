@@ -1,0 +1,378 @@
+/**
+ * Integrasi RLRADIUS — endpoint kompatibel vendor ON-PREMISE.
+ *
+ * Panel RLRADIUS memanggil `POST /send-message` dengan tiga parameter:
+ *   sender  — nomor WhatsApp pengirim yang terdaftar di panel
+ *   number  — nomor tujuan
+ *   message — isi pesan
+ *
+ * Setiap request ditandatangani Ed25519 oleh panel:
+ *   payload  : `${x-rl-trace}\n${body mentah}`
+ *   signature: header `x-rl-token` (hex, 128 karakter)
+ *   timestamp: header `x-rl-trace` (detik epoch, toleransi 5 menit)
+ *
+ * WebSocket `/ws` dipakai panel untuk cek status, pairing QR, reconnect,
+ * dan logout. Protokolnya mengikuti implementasi waonpremise:
+ *   { action: 'cekstatus' | 'reconnect' | 'logout', senderphone }
+ *   balasan: { error, result: 'CONNECTED' | 'QR' | 'DISCONNECT', qr?, jid? }
+ */
+import crypto from 'node:crypto';
+import express from 'express';
+import { WebSocketServer } from 'ws';
+import { db } from './db.js';
+import { connect, getState, logout } from './devices.js';
+import { processMessage, scheduleMessages } from './messaging.js';
+import { normalizeJid, normalizePhone, nowIso } from './utils.js';
+
+// Kunci publik panel RLRADIUS (sama dengan yang dipakai waonpremise).
+const DEFAULT_RL_PUBLIC_KEY =
+  'MCowBQYDK2VwAyEAaOtlva5WuUheVhb9/cJVjZvF3YYNEFM8jcP0Fzl8f8c=';
+
+const rlVerifyKey = crypto.createPublicKey({
+  key: Buffer.from(process.env.RLRADIUS_PUBLIC_KEY || DEFAULT_RL_PUBLIC_KEY, 'base64'),
+  format: 'der',
+  type: 'spki',
+});
+
+const SKEW_SECONDS = 300;
+const FAIL_LIMIT = 20;
+const BLOCK_MS = 60 * 60 * 1000;
+const authFailures = new Map();
+
+// Akun/perangkat default untuk integrasi "Alinea Network". Dipakai bila nomor
+// `sender` dari panel belum cocok dengan nomor perangkat yang sudah terhubung.
+const ALINEA_EMAIL = process.env.RLRADIUS_USER_EMAIL || 'alinea@alineanetwork.id';
+
+function clientIp(req) {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (forwarded) return String(forwarded).split(',')[0].trim();
+  return req.socket?.remoteAddress || 'unknown';
+}
+
+function isBlocked(ip) {
+  const entry = authFailures.get(ip);
+  if (!entry?.blockedUntil) return false;
+  if (Date.now() >= entry.blockedUntil) {
+    authFailures.delete(ip);
+    return false;
+  }
+  return true;
+}
+
+function registerFailure(ip) {
+  const entry = authFailures.get(ip) || { count: 0, blockedUntil: 0 };
+  entry.count += 1;
+  if (entry.count >= FAIL_LIMIT) {
+    entry.blockedUntil = Date.now() + BLOCK_MS;
+    entry.count = 0;
+    console.warn(`[rlradius] IP diblokir 1 jam karena percobaan tanda tangan gagal: ${ip}`);
+  }
+  authFailures.set(ip, entry);
+  // Cegah map tumbuh tanpa batas bila diserang dari banyak alamat.
+  if (authFailures.size > 5000) {
+    authFailures.delete(authFailures.keys().next().value);
+  }
+}
+
+export function verifyRlSignature(req) {
+  const trace = String(req.headers['x-rl-trace'] || '').trim();
+  const token = String(req.headers['x-rl-token'] || '').trim();
+  const rawBody = req.rawBody ?? '';
+
+  if (!trace || !token || !/^\d+$/.test(trace)) return false;
+  const timestamp = Number(trace);
+  if (!Number.isFinite(timestamp)) return false;
+  if (Math.abs(Math.floor(Date.now() / 1000) - timestamp) > SKEW_SECONDS) return false;
+  if (!/^[0-9a-fA-F]+$/.test(token) || token.length !== 128) return false;
+
+  try {
+    return crypto.verify(
+      null,
+      Buffer.from(`${trace}\n${rawBody}`, 'utf8'),
+      rlVerifyKey,
+      Buffer.from(token, 'hex'),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Cari perangkat untuk nomor pengirim dari panel. Urutan:
+ *  1. nomor perangkat yang sudah terhubung (paling akurat),
+ *  2. RLRADIUS_DEVICE_ID bila disetel,
+ *  3. satu-satunya perangkat milik akun Alinea Network.
+ */
+export function resolveRlDevice(sender) {
+  const phone = normalizePhone(sender);
+  const devices = db.prepare('SELECT * FROM devices').all();
+
+  if (phone) {
+    const byPhone = devices.find((device) => normalizePhone(device.phone) === phone);
+    if (byPhone) return byPhone;
+  }
+
+  if (process.env.RLRADIUS_DEVICE_ID) {
+    const forced = devices.find((device) => device.id === process.env.RLRADIUS_DEVICE_ID);
+    if (forced) return forced;
+  }
+
+  const owned = db
+    .prepare(
+      `SELECT d.* FROM devices d JOIN users u ON u.id = d.user_id
+       WHERE u.email = ? COLLATE NOCASE`,
+    )
+    .all(ALINEA_EMAIL);
+  if (owned.length === 1) return owned[0];
+
+  return null;
+}
+
+function rlCors(req, res, next) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Rl-Trace, X-Rl-Token');
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  next();
+}
+
+async function waitForResult(messageId, timeoutMs = 4000) {
+  const started = Date.now();
+  for (;;) {
+    const row = db.prepare('SELECT * FROM messages WHERE id = ?').get(messageId);
+    if (!row) return null;
+    if (['sent', 'delivered', 'read', 'failed', 'canceled'].includes(row.status)) return row;
+    if (Date.now() - started >= timeoutMs) return row;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+}
+
+export const rlRadiusRouter = express.Router();
+
+rlRadiusRouter.use(rlCors);
+
+rlRadiusRouter.post('/', async (req, res) => {
+  const ip = clientIp(req);
+  if (isBlocked(ip)) {
+    return res.status(429).json({ status: false, message: 'Too many requests' });
+  }
+  if (!verifyRlSignature(req)) {
+    registerFailure(ip);
+    console.warn(`[rlradius] Tanda tangan ditolak dari ${ip}`);
+    return res.status(401).json({ status: false, message: 'Forbidden' });
+  }
+
+  const body = req.body || {};
+  if (
+    typeof body.sender === 'undefined' ||
+    typeof body.number === 'undefined' ||
+    typeof body.message === 'undefined'
+  ) {
+    return res.status(422).json({ status: false, message: 'Parameter salah' });
+  }
+
+  const message = String(body.message);
+  if (!message.trim()) {
+    return res.status(422).json({ status: false, message: 'Pesan tidak boleh kosong' });
+  }
+
+  const device = resolveRlDevice(body.sender);
+  if (!device) {
+    return res.status(404).json({
+      status: false,
+      message: 'Nomor pengirim tidak terdaftar di gateway.',
+    });
+  }
+
+  const state = getState(device.id);
+  if (state.status !== 'connected') {
+    return res.status(400).json({
+      status: false,
+      message: 'Perangkat WhatsApp belum terhubung. Hubungkan lewat dashboard atau pairing QR.',
+    });
+  }
+
+  const jid = normalizeJid(body.number);
+  if (!jid) {
+    return res.status(400).json({ status: false, message: 'Nomor tujuan tidak valid' });
+  }
+
+  try {
+    const rows = scheduleMessages({
+      userId: device.user_id,
+      deviceId: device.id,
+      recipients: [{ jid, phone: normalizePhone(body.number), name: null }],
+      body: message,
+      type: 'text',
+      startAt: new Date(),
+      delaySeconds: 0,
+      // Notifikasi RLRADIUS bisa berisi teks identik berulang (mis. tagihan
+      // bulanan), jadi dedupe isi tidak dipakai untuk jalur ini.
+      dedupe: false,
+    });
+
+    if (!rows.length) {
+      // Duplikat persis dalam jendela dedupe dianggap sudah terkirim.
+      return res.json({
+        status: true,
+        message: 'Pesan identik baru saja dikirim; duplikat dilewati.',
+        response: { duplicate: true },
+      });
+    }
+
+    await processMessage(rows[0].id);
+    const row = await waitForResult(rows[0].id);
+
+    if (!row || row.status === 'failed') {
+      return res.status(400).json({
+        status: false,
+        message: row?.error || 'Gagal mengirim pesan',
+        response: row ? { id: row.id, status: row.status } : null,
+      });
+    }
+
+    if (['scheduled', 'pending', 'sending'].includes(row.status)) {
+      return res.json({
+        status: true,
+        message: 'Pesan masuk antrean pengiriman.',
+        response: { id: row.id, status: row.status, target: row.to_jid },
+      });
+    }
+
+    console.log(`[rlradius] Pesan terkirim -> ${device.name} -> ${row.to_jid}`);
+    return res.json({
+      status: true,
+      message: 'Pesan berhasil dikirim',
+      response: {
+        id: row.id,
+        wa_message_id: row.wa_message_id || null,
+        target: row.to_jid,
+        status: row.status,
+        sent_at: row.sent_at || nowIso(),
+      },
+    });
+  } catch (error) {
+    console.error('[rlradius] Gagal mengirim pesan:', error.message);
+    return res.status(500).json({
+      status: false,
+      message: error.message || 'Gagal mengirim pesan',
+    });
+  }
+});
+
+function wsSend(ws, payload) {
+  if (ws.readyState === 1) ws.send(JSON.stringify(payload));
+}
+
+/**
+ * Pantau status perangkat setelah permintaan pairing dan kirim QR/status ke
+ * panel lewat WebSocket yang sama.
+ */
+function watchDevice(ws, deviceId, timeoutMs = 60000) {
+  const started = Date.now();
+  let lastQr = null;
+  if (ws._rlWatch) clearInterval(ws._rlWatch);
+  const timer = setInterval(() => {
+    if (ws.readyState !== 1 || Date.now() - started > timeoutMs) {
+      clearInterval(timer);
+      return;
+    }
+    let state;
+    try {
+      state = getState(deviceId);
+    } catch {
+      clearInterval(timer);
+      return;
+    }
+    if (state.status === 'connected') {
+      clearInterval(timer);
+      const phone = normalizePhone(state.phone);
+      wsSend(ws, {
+        error: false,
+        result: 'CONNECTED',
+        jid: phone ? `${phone}@s.whatsapp.net` : null,
+      });
+      return;
+    }
+    if (state.qr && state.qr !== lastQr) {
+      lastQr = state.qr;
+      wsSend(ws, { error: false, result: 'QR', qr: state.qr });
+    }
+  }, 1500);
+  ws._rlWatch = timer;
+  ws.on('close', () => clearInterval(timer));
+}
+
+export function attachRlRadiusWebSocket(server) {
+  const wss = new WebSocketServer({ server, path: '/ws' });
+
+  wss.on('connection', (ws) => {
+    ws.on('error', (error) => console.warn('[rlradius] WebSocket error:', error.message));
+
+    ws.on('message', async (raw) => {
+      let payload;
+      try {
+        payload = JSON.parse(String(raw));
+      } catch {
+        return;
+      }
+
+      const action = String(payload?.action || '');
+      const sender = payload?.senderphone;
+      if (!action || typeof sender === 'undefined') return;
+
+      const device = resolveRlDevice(sender);
+      if (!device) {
+        wsSend(ws, { error: true, result: 'DISCONNECT', jid: null });
+        return;
+      }
+
+      if (action === 'logout') {
+        // Logout hanya boleh untuk nomor yang benar-benar cocok dengan perangkat.
+        const senderPhone = normalizePhone(sender);
+        if (!senderPhone || normalizePhone(device.phone) !== senderPhone) {
+          wsSend(ws, { error: true, result: 'DISCONNECT', jid: null });
+          return;
+        }
+        try {
+          await logout(device.id);
+        } catch (error) {
+          console.warn('[rlradius] Logout gagal:', error.message);
+        }
+        wsSend(ws, { error: true, result: 'DISCONNECT', jid: null });
+        return;
+      }
+
+      if (action !== 'cekstatus' && action !== 'reconnect') {
+        wsSend(ws, { error: true, result: 'DISCONNECT', jid: null });
+        return;
+      }
+
+      const state = getState(device.id);
+      if (state.status === 'connected') {
+        const phone = normalizePhone(state.phone) || normalizePhone(sender);
+        wsSend(ws, {
+          error: false,
+          result: 'CONNECTED',
+          jid: phone ? `${phone}@s.whatsapp.net` : null,
+        });
+        return;
+      }
+
+      if (state.qr) {
+        wsSend(ws, { error: false, result: 'QR', qr: state.qr });
+      } else {
+        wsSend(ws, { error: true, result: 'DISCONNECT', jid: null });
+      }
+
+      if (action === 'reconnect' || state.status !== 'connecting') {
+        connect(device.id).catch((error) =>
+          console.warn('[rlradius] Gagal menghubungkan perangkat:', error.message),
+        );
+      }
+      watchDevice(ws, device.id);
+    });
+  });
+
+  return wss;
+}

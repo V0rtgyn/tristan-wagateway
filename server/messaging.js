@@ -305,6 +305,7 @@ export function scheduleMessages({
   startAt = new Date(),
   delaySeconds = 0,
   vars = null,
+  dedupe = true,
 }) {
   const start = startAt instanceof Date ? startAt : new Date(startAt || Date.now());
   const createdAt = nowIso();
@@ -361,6 +362,7 @@ export function scheduleMessages({
       // Lewati isi identik ke penerima sama dari perangkat sama dalam jendela
       // waktu — pelindung dari pengiriman ulang tak sengaja (blast ganda).
       if (
+        dedupe &&
         dedupeActive &&
         isDuplicate(
           row.device_id,

@@ -343,6 +343,73 @@ Contoh payload:
 
 ---
 
+## Integrasi RLRADIUS (Vendor ON-PREMISE)
+
+Gateway dapat dipakai sebagai pengganti `waonpremise` untuk panel RLRADIUS.
+Protokolnya mengikuti dokumentasi [rapani/waonpremise](https://github.com/rapani/waonpremise):
+
+| Item | Nilai |
+| --- | --- |
+| Kirim pesan | `POST /send-message` |
+| Parameter body | `sender`, `number`, `message` |
+| Header keamanan | `X-Rl-Trace` (detik epoch) + `X-Rl-Token` (tanda tangan Ed25519 hex) |
+| Toleransi waktu | ±5 menit |
+| Pairing/status | `wss://<domain>/ws` (`cekstatus`, `reconnect`, `logout`) |
+
+Body permintaan ditandatangani panel dengan payload `${X-Rl-Trace}\n${body mentah}`.
+Gateway memverifikasi memakai kunci publik panel dan menolak tanda tangan tidak valid
+dengan `401 {"status":false,"message":"Forbidden"}`. Setelah **20** kegagalan dari
+alamat IP yang sama, IP diblokir **1 jam**.
+
+### Provisioning akun "Alinea Network"
+
+```bash
+npm run provision:rlradius
+```
+
+Skrip `scripts/provision-rlradius.mjs` membuat (atau memakai ulang) akun
+**Alinea Network** + perangkat **WhatsApp Alinea Network**, lalu menulis:
+
+- `data/integration-env/rlradius-alinea.env` — URL gateway, device ID, token.
+- `data/rlradius-credentials.txt` — email, kata sandi, token perangkat.
+
+Variabel opsional: `ALINEA_EMAIL`, `ALINEA_NAME`, `ALINEA_DEVICE_NAME`, `PUBLIC_URL`.
+
+### Konfigurasi panel RLRADIUS
+
+Buka **WhatsApp → Setting → Vendor ON-PREMISE**, lalu isi:
+
+| Field | Nilai |
+| --- | --- |
+| No. WhatsApp | nomor yang dihubungkan ke perangkat Alinea Network |
+| Domain | URL publik gateway, mis. `https://wagateway.tristan.center` |
+| PORT HTTPS | `443` |
+
+Perangkat harus berstatus **connected** (hubungkan lewat dashboard gateway atau
+pairing QR) sebelum panel mengirim pesan. Nomor `sender` dari panel dicocokkan
+dengan nomor perangkat yang terhubung; bila belum ada yang cocok, gateway memakai
+satu-satunya perangkat milik akun Alinea Network.
+
+### Reverse proxy
+
+Selain proxy biasa, teruskan upgrade WebSocket untuk `/ws`:
+
+```nginx
+location /ws {
+    proxy_pass http://127.0.0.1:3210;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_read_timeout 3600s;
+}
+```
+
+Kunci publik panel dapat diganti lewat `RLRADIUS_PUBLIC_KEY` (base64 DER Ed25519)
+dan perangkat dapat dipaksa lewat `RLRADIUS_DEVICE_ID`.
+
+---
+
 ## Struktur Proyek
 
 ```
