@@ -23,21 +23,23 @@ import { db } from './db.js';
 import { connect, getState, logout } from './devices.js';
 import { processMessage, scheduleMessages } from './messaging.js';
 import { normalizeJid, normalizePhone, nowIso } from './utils.js';
+import {
+  loadRlPublicKey,
+  verifyRlPayload,
+  ReplayGuard,
+  RL_SKEW_SECONDS,
+} from './rlradius-signature.js';
 
-// Kunci publik panel RLRADIUS (sama dengan yang dipakai waonpremise).
-const DEFAULT_RL_PUBLIC_KEY =
-  'MCowBQYDK2VwAyEAaOtlva5WuUheVhb9/cJVjZvF3YYNEFM8jcP0Fzl8f8c=';
+// Kunci publik panel RLRADIUS (dapat diganti lewat RLRADIUS_PUBLIC_KEY, base64 DER/SPKI).
+const rlVerifyKey = loadRlPublicKey();
 
-const rlVerifyKey = crypto.createPublicKey({
-  key: Buffer.from(process.env.RLRADIUS_PUBLIC_KEY || DEFAULT_RL_PUBLIC_KEY, 'base64'),
-  format: 'der',
-  type: 'spki',
-});
-
-const SKEW_SECONDS = 300;
+const SKEW_SECONDS = RL_SKEW_SECONDS;
 const FAIL_LIMIT = 20;
 const BLOCK_MS = 60 * 60 * 1000;
 const authFailures = new Map();
+const replayGuard = new ReplayGuard();
+// Origin panel vendor (bawaan * mengikuti perilaku waonpremise; batasi bila panel diketahui).
+const CORS_ORIGIN = String(process.env.RLRADIUS_CORS_ORIGIN || '*').trim() || '*';
 
 // Akun/perangkat default untuk integrasi "Alinea Network". Dipakai bila nomor
 // `sender` dari panel belum cocok dengan nomor perangkat yang sudah terhubung.
@@ -75,25 +77,20 @@ function registerFailure(ip) {
 }
 
 export function verifyRlSignature(req) {
-  const trace = String(req.headers['x-rl-trace'] || '').trim();
-  const token = String(req.headers['x-rl-token'] || '').trim();
-  const rawBody = req.rawBody ?? '';
+  return verifyRlPayload({
+    trace: req.headers['x-rl-trace'],
+    token: req.headers['x-rl-token'],
+    rawBody: req.rawBody ?? '',
+    key: rlVerifyKey,
+    skewSeconds: SKEW_SECONDS,
+  });
+}
 
-  if (!trace || !token || !/^\d+$/.test(trace)) return false;
-  const timestamp = Number(trace);
-  if (!Number.isFinite(timestamp)) return false;
-  if (Math.abs(Math.floor(Date.now() / 1000) - timestamp) > SKEW_SECONDS) return false;
-  if (!/^[0-9a-fA-F]+$/.test(token) || token.length !== 128) return false;
-
+function rlLog(fields) {
   try {
-    return crypto.verify(
-      null,
-      Buffer.from(`${trace}\n${rawBody}`, 'utf8'),
-      rlVerifyKey,
-      Buffer.from(token, 'hex'),
-    );
+    console.log(JSON.stringify({ scope: 'rlradius.send', signature_mode: 'ed25519', ...fields }));
   } catch {
-    return false;
+    // logging tidak boleh menggagalkan permintaan
   }
 }
 
@@ -129,7 +126,8 @@ export function resolveRlDevice(sender) {
 }
 
 function rlCors(req, res, next) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Origin', CORS_ORIGIN);
+  res.setHeader('Vary', 'Origin');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Rl-Trace, X-Rl-Token');
   if (req.method === 'OPTIONS') return res.sendStatus(204);
@@ -156,9 +154,17 @@ rlRadiusRouter.post('/', async (req, res) => {
   if (isBlocked(ip)) {
     return res.status(429).json({ status: false, message: 'Too many requests' });
   }
+  const token = String(req.headers['x-rl-token'] || '').trim();
   if (!verifyRlSignature(req)) {
     registerFailure(ip);
     console.warn(`[rlradius] Tanda tangan ditolak dari ${ip}`);
+    rlLog({ outcome: 'reject', reason: 'signature', ip });
+    return res.status(401).json({ status: false, message: 'Forbidden' });
+  }
+  if (!replayGuard.claim(token, res)) {
+    registerFailure(ip);
+    console.warn(`[rlradius] Tanda tangan diputar ulang dari ${ip}`);
+    rlLog({ outcome: 'reject', reason: 'replay', ip });
     return res.status(401).json({ status: false, message: 'Forbidden' });
   }
 
@@ -240,6 +246,7 @@ rlRadiusRouter.post('/', async (req, res) => {
     }
 
     console.log(`[rlradius] Pesan terkirim -> ${device.name} -> ${row.to_jid}`);
+    rlLog({ outcome: 'sent', device_id: device.id, message_id: row.id, status: row.status });
     return res.json({
       status: true,
       message: 'Pesan berhasil dikirim',

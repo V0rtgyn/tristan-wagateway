@@ -1,7 +1,7 @@
 {
   "name": "tristan-whatsapp-gateway",
   "version": "1.0.0",
-  "description": "Tristan Whatsapp Gateway \u2014 platform WhatsApp gateway modern berbasis Baileys",
+  "description": "Tristan Whatsapp Gateway — platform WhatsApp gateway modern berbasis Baileys",
   "type": "module",
   "main": "server/index.js",
   "scripts": {
@@ -10,7 +10,7 @@
     "dev:web": "vite",
     "build": "vite build",
     "start": "node server/index.js",
-    "test": "node --test test/pacing.test.mjs test/pipeline.test.mjs test/placeholders.test.mjs test/ssrf.test.mjs test/auth.test.mjs test/twofa.test.mjs test/billing.test.mjs test/signature.test.mjs test/internal-signature.test.mjs",
+    "test": "node --test test/pacing.test.mjs test/pipeline.test.mjs test/placeholders.test.mjs test/ssrf.test.mjs test/auth.test.mjs test/twofa.test.mjs test/billing.test.mjs test/signature.test.mjs test/internal-signature.test.mjs test/rlradius.test.mjs",
     "seed": "node server/seed.js",
     "provision:rlradius": "node --env-file=.env scripts/provision-rlradius.mjs"
   },
