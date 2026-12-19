@@ -6,18 +6,20 @@ Wants=network-online.target
 [Service]
 Type=simple
 Environment=NODE_ENV=production
-WorkingDirectory=/root/wagateway
-EnvironmentFile=/root/wagateway/.env
+WorkingDirectory=/opt/wagateway
+EnvironmentFile=/opt/wagateway/.env
 ExecStart=/usr/bin/node server/index.js
 Restart=always
 RestartSec=5
-User=root
+User=wagateway
+Group=wagateway
 LimitNOFILE=1048576
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ReadWritePaths=/root/wagateway
+ProtectHome=yes
+ReadWritePaths=/opt/wagateway
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectKernelLogs=true

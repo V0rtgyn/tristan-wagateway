@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_DIR="${APP_DIR:-/root/wagateway}"
+APP_DIR="${APP_DIR:-/opt/wagateway}"
 cd "$APP_DIR"
 
 echo "[1/4] Menarik update dari GitHub..."

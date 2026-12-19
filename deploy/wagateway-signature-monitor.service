@@ -4,9 +4,10 @@ After=wagateway.service
 
 [Service]
 Type=oneshot
-WorkingDirectory=/root/wagateway
-User=root
-Environment=TRISTAN_INTERNAL_KEYS_FILE=/root/.tristan-secrets/wagateway/internal-hmac-keys.json
+WorkingDirectory=/opt/wagateway
+User=wagateway
+Group=wagateway
+EnvironmentFile=/opt/wagateway/.env
 ExecStart=/bin/node scripts/signature-monitor.mjs
 StandardOutput=journal
 StandardError=journal
