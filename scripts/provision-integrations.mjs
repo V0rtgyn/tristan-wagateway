@@ -31,8 +31,13 @@ const { db } = await import('../server/db.js');
 const { randomToken, nowIso } = await import('../server/utils.js');
 
 const DATA_DIR = path.resolve(process.env.DATA_DIR);
-const ENV_DIR = path.join(DATA_DIR, 'integration-env');
-const CREDENTIALS = path.join(DATA_DIR, 'integration-credentials.txt');
+// Kredensial hasil provisioning TIDAK ditulis ke dalam folder aplikasi (B-11).
+// Default ke direktori rahasia di luar repo; dapat dialihkan lewat env.
+const SECRETS_DIR = path.resolve(
+  process.env.TRISTAN_SECRETS_DIR || '/root/.tristan-secrets/wagateway',
+);
+const ENV_DIR = path.join(SECRETS_DIR, 'integration-env');
+const CREDENTIALS = path.join(SECRETS_DIR, 'integration-credentials.txt');
 
 const PUBLIC_BASE = String(process.env.PUBLIC_URL || 'https://wagateway.tristan.center').replace(/\/+$/, '');
 const OWNER_NOTES = 'Hubungkan perangkat lewat dashboard (QR/pairing code) sebelum mengirim pesan.';
@@ -138,15 +143,24 @@ for (const service of SERVICES) {
   });
 }
 
-fs.mkdirSync(ENV_DIR, { recursive: true });
+fs.mkdirSync(SECRETS_DIR, { recursive: true, mode: 0o700 });
+try { fs.chmodSync(SECRETS_DIR, 0o700); } catch { /* sudah benar */ }
+fs.mkdirSync(ENV_DIR, { recursive: true, mode: 0o700 });
 
 const envFor = (service, device) => `# Tristan WhatsApp Gateway (${service.name})
 WAGATEWAY_BASE_URL=${PUBLIC_BASE}
 WAGATEWAY_DEVICE_TOKEN=${device.token}
 ${device.webhookSecret ? `# Verifikasi webhook masuk (X-Tristan-Signature, HMAC-SHA256 body mentah)\nWAGATEWAY_WEBHOOK_SECRET=${device.webhookSecret}\n` : ''}`;
 
+function writeSecret(file, content) {
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, content, { mode: 0o600 });
+  fs.renameSync(tmp, file);
+  fs.chmodSync(file, 0o600);
+}
+
 for (const row of results) {
-  fs.writeFileSync(path.join(ENV_DIR, `${row.service}.env`), envFor(row, row.device) + '\n', { mode: 0o600 });
+  writeSecret(path.join(ENV_DIR, `${row.service}.env`), envFor(row, row.device) + '\n');
 }
 
 const report = [
@@ -167,7 +181,7 @@ const report = [
   OWNER_NOTES,
 ].join('\n');
 
-fs.writeFileSync(CREDENTIALS, report, { mode: 0o600 });
+writeSecret(CREDENTIALS, report);
 
 console.log(JSON.stringify({
   ok: true,

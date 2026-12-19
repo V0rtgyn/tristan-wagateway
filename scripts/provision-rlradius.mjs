@@ -27,8 +27,13 @@ const { db } = await import('../server/db.js');
 const { randomToken, nowIso } = await import('../server/utils.js');
 
 const DATA_DIR = path.resolve(process.env.DATA_DIR);
-const ENV_DIR = path.join(DATA_DIR, 'integration-env');
-const CREDENTIALS = path.join(DATA_DIR, 'rlradius-credentials.txt');
+// Kredensial hasil provisioning TIDAK ditulis ke dalam folder aplikasi (B-11).
+// Default ke direktori rahasia di luar repo; dapat dialihkan lewat env.
+const SECRETS_DIR = path.resolve(
+  process.env.TRISTAN_SECRETS_DIR || '/root/.tristan-secrets/wagateway',
+);
+const ENV_DIR = path.join(SECRETS_DIR, 'integration-env');
+const CREDENTIALS = path.join(SECRETS_DIR, 'rlradius-credentials.txt');
 
 const PUBLIC_BASE = String(process.env.PUBLIC_URL || 'https://wagateway.tristan.center').replace(/\/+$/, '');
 const EMAIL = process.env.ALINEA_EMAIL || 'alinea@alineanetwork.id';
@@ -93,7 +98,9 @@ if (!device) {
   deviceCreated = true;
 }
 
-fs.mkdirSync(ENV_DIR, { recursive: true });
+fs.mkdirSync(SECRETS_DIR, { recursive: true, mode: 0o700 });
+try { fs.chmodSync(SECRETS_DIR, 0o700); } catch { /* sudah benar */ }
+fs.mkdirSync(ENV_DIR, { recursive: true, mode: 0o700 });
 
 const envContent = `# RLRADIUS — Alinea Network (${PUBLIC_BASE})
 RLRADIUS_GATEWAY_URL=${PUBLIC_BASE}
@@ -103,7 +110,14 @@ WAGATEWAY_BASE_URL=${PUBLIC_BASE}
 WAGATEWAY_DEVICE_TOKEN=${device.token}
 `;
 
-fs.writeFileSync(path.join(ENV_DIR, 'rlradius-alinea.env'), envContent, { mode: 0o600 });
+function writeSecret(file, content) {
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, content, { mode: 0o600 });
+  fs.renameSync(tmp, file);
+  fs.chmodSync(file, 0o600);
+}
+
+writeSecret(path.join(ENV_DIR, 'rlradius-alinea.env'), envContent);
 
 const report = [
   'Kredensial RLRADIUS — Alinea Network',
@@ -133,7 +147,7 @@ const report = [
   '3. Setelah perangkat terhubung, kirim pesan uji dari panel RLRADIUS.',
 ].join('\n');
 
-fs.writeFileSync(CREDENTIALS, report + '\n', { mode: 0o600 });
+writeSecret(CREDENTIALS, report + '\n');
 
 console.log(JSON.stringify({
   ok: true,
