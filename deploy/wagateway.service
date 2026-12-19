@@ -5,6 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+Environment=NODE_ENV=production
 WorkingDirectory=/root/wagateway
 EnvironmentFile=/root/wagateway/.env
 ExecStart=/usr/bin/node server/index.js
