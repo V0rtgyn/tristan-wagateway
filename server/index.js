@@ -24,6 +24,7 @@ import statsRouter from './routes/stats.js';
 import adminRouter from './routes/admin.js';
 import billingRouter from './routes/billing.js';
 import sendRouter, { deviceInfoHandler, deviceInboxHandler } from './routes/public.js';
+import internalRouter from './routes/internal.js';
 import { attachRlRadiusWebSocket, rlRadiusRouter } from './rlradius.js';
 
 const app = express();
@@ -134,6 +135,8 @@ app.get('/api/config', (req, res) => {
 // API publik — kompatibel dengan pola Fonnte: Authorization: <token perangkat>
 app.use('/send', publicLimiter, sendRouter);
 app.use('/api/v1/send', publicLimiter, sendRouter);
+// Endpoint internal standar lintas lini bisnis (kunci internal / token perangkat).
+app.use('/api/internal', publicLimiter, internalRouter);
 app.get('/api/v1/device', publicLimiter, deviceTokenAuth, deviceInfoHandler);
 app.get('/api/v1/inbox', publicLimiter, deviceTokenAuth, deviceInboxHandler);
 

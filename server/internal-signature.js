@@ -119,7 +119,7 @@ export function requireInternalSignature(req, res, next) {
   const ok = verifyTristanSignatureV1(req.rawBody ?? '', header, entry.secret);
   // Kunci dapat dibatasi ke pemilik perangkat tertentu (TH-08): kid tidak boleh
   // dipakai bersama token perangkat layanan lain.
-  const owner = String(req.device?.user_id || req.user?.id || '');
+  const owner = String(req.device?.user_id || req.user?.id || req.internalSender?.userId || '');
   const allowedOwner = entry.userIds === null || entry.userIds.includes(owner);
   if (!ok || !allowedOwner) {
     req.signatureMode = 'v1';
