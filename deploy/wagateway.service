@@ -9,6 +9,7 @@ Environment=NODE_ENV=production
 WorkingDirectory=/opt/wagateway
 EnvironmentFile=/opt/wagateway/.env
 ExecStart=/usr/bin/node server/index.js
+ExecStartPre=/usr/bin/test -r /opt/wagateway/.env
 Restart=always
 RestartSec=5
 User=wagateway
@@ -19,7 +20,8 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=/opt/wagateway
+ReadWritePaths=/opt/wagateway/data /opt/wagateway/sessions /opt/wagateway/media
+ReadOnlyPaths=/opt/wagateway/server /opt/wagateway/scripts /opt/wagateway/node_modules /opt/wagateway/.env /opt/wagateway/.git
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectKernelLogs=true
