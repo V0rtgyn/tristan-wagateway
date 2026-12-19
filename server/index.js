@@ -59,7 +59,7 @@ const corsOrigins = process.env.CORS_ORIGIN
     : true;
 // Preflight vendor RLRADIUS harus dijawab sebelum CORS global (yang membatasi origin
 // panel admin) agar RLRADIUS_CORS_ORIGIN berlaku juga untuk permintaan browser.
-app.options('/send-message', (req, res) => {
+app.options(['/send-message', '/send-message/'], (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', String(process.env.RLRADIUS_CORS_ORIGIN || '*').trim() || '*');
   res.setHeader('Vary', 'Origin');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE');

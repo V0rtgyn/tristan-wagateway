@@ -20,11 +20,15 @@ const TRACE_RE = /^\d+$/;
 
 /** Muat kunci publik Ed25519 (base64 DER/SPKI). */
 export function loadRlPublicKey(base64 = process.env.RLRADIUS_PUBLIC_KEY || DEFAULT_RL_PUBLIC_KEY) {
-  return crypto.createPublicKey({
-    key: Buffer.from(String(base64), 'base64'),
-    format: 'der',
-    type: 'spki',
-  });
+  const raw = String(base64 || '').trim();
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(raw)) {
+    throw new Error('RLRADIUS_PUBLIC_KEY bukan base64 yang valid (DER/SPKI Ed25519).');
+  }
+  const key = crypto.createPublicKey({ key: Buffer.from(raw, 'base64'), format: 'der', type: 'spki' });
+  if (key.asymmetricKeyType !== 'ed25519') {
+    throw new Error(`RLRADIUS_PUBLIC_KEY harus Ed25519, bukan ${key.asymmetricKeyType || 'tidak dikenal'}.`);
+  }
+  return key;
 }
 
 /**
@@ -78,19 +82,24 @@ export class ReplayGuard {
     }
   }
 
-  /** Klaim token; mengembalikan false bila token sudah tercatat (replay). */
+  /**
+   * Klaim token; mengembalikan false bila token sudah tercatat (replay) atau
+   * kapasitas penuh (fail-closed — entri valid tidak dieviki agar replay tetap tertutup).
+   */
   claim(token, res) {
     const key = String(token || '').toLowerCase();
     if (!key) return false;
     this.prune();
     if (this.seen.has(key)) return false;
-    while (this.seen.size >= this.max) {
-      this.seen.delete(this.seen.keys().next().value);
-    }
+    if (this.seen.size >= this.max) return false;
     this.seen.set(key, { expiresAt: this.now() + this.ttlMs });
     if (res && typeof res.on === 'function') {
       res.on('finish', () => {
         if (Number(res.statusCode) >= 400) this.seen.delete(key);
+      });
+      // Klien memutus koneksi sebelum respons selesai: lepaskan agar retry sah tidak tertolak.
+      res.on('close', () => {
+        if (!res.writableEnded) this.seen.delete(key);
       });
     }
     return true;

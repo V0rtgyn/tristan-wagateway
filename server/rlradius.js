@@ -45,10 +45,20 @@ const CORS_ORIGIN = String(process.env.RLRADIUS_CORS_ORIGIN || '*').trim() || '*
 // `sender` dari panel belum cocok dengan nomor perangkat yang sudah terhubung.
 const ALINEA_EMAIL = process.env.RLRADIUS_USER_EMAIL || 'alinea@alineanetwork.id';
 
+/**
+ * IP untuk log/blokir. Header X-Forwarded-For hanya dipercaya bila
+ * RLRADIUS_TRUST_PROXY=1 (proxy tepercaya); yang dipakai elemen paling kanan
+ * (alamat yang ditambahkan proxy kita), bukan yang dikirim klien.
+ */
 function clientIp(req) {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (forwarded) return String(forwarded).split(',')[0].trim();
-  return req.socket?.remoteAddress || 'unknown';
+  if (String(process.env.RLRADIUS_TRUST_PROXY || '') === '1') {
+    const forwarded = String(req.headers['x-forwarded-for'] || '')
+      .split(',')
+      .map((v) => v.trim())
+      .filter(Boolean);
+    if (forwarded.length) return forwarded[forwarded.length - 1].replace(/^::ffff:/, '');
+  }
+  return String(req.socket?.remoteAddress || 'unknown').replace(/^::ffff:/, '');
 }
 
 function isBlocked(ip) {
@@ -62,11 +72,19 @@ function isBlocked(ip) {
 }
 
 function registerFailure(ip) {
-  const entry = authFailures.get(ip) || { count: 0, blockedUntil: 0 };
+  const now = Date.now();
+  let entry = authFailures.get(ip);
+  if (!entry) entry = { count: 0, windowStart: now, blockedUntil: 0 };
+  // Hitungan "20 kegagalan per jam" dengan jendela waktu, bukan akumulasi tanpa batas.
+  if (now - entry.windowStart > BLOCK_MS) {
+    entry.count = 0;
+    entry.windowStart = now;
+  }
   entry.count += 1;
   if (entry.count >= FAIL_LIMIT) {
-    entry.blockedUntil = Date.now() + BLOCK_MS;
+    entry.blockedUntil = now + BLOCK_MS;
     entry.count = 0;
+    entry.windowStart = now;
     console.warn(`[rlradius] IP diblokir 1 jam karena percobaan tanda tangan gagal: ${ip}`);
   }
   authFailures.set(ip, entry);
@@ -162,7 +180,8 @@ rlRadiusRouter.post('/', async (req, res) => {
     return res.status(401).json({ status: false, message: 'Forbidden' });
   }
   if (!replayGuard.claim(token, res)) {
-    registerFailure(ip);
+    // Replay tidak dihitung sebagai kegagalan autentikasi agar retry sah vendor
+    // tidak memicu blokir IP; tetap ditolak 401 sesuai protokol panel.
     console.warn(`[rlradius] Tanda tangan diputar ulang dari ${ip}`);
     rlLog({ outcome: 'reject', reason: 'replay', ip });
     return res.status(401).json({ status: false, message: 'Forbidden' });
@@ -332,10 +351,10 @@ export function attachRlRadiusWebSocket(server) {
       ok = crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(wsToken));
     }
     if (!ok && allowIps.length > 0) {
-      const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-      const cf = String(req.headers['cf-connecting-ip'] || '').trim();
-      const remote = String(req.socket?.remoteAddress || '').replace(/^::ffff:/, '');
-      ok = [remote, fwd, cf].some((ip) => ip && allowIps.includes(ip));
+      // Hanya alamat tepercaya: socket atau (bila RLRADIUS_TRUST_PROXY=1) elemen
+      // X-Forwarded-For paling kanan. Header klien mentah tidak dipercaya.
+      const remote = clientIp(req);
+      ok = remote !== 'unknown' && allowIps.includes(remote);
     }
     if (!ok) {
       console.warn('[rlradius] WebSocket ditolak: token/IP panel tidak diizinkan.');

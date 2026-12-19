@@ -409,9 +409,12 @@ Kunci publik panel dapat diganti lewat `RLRADIUS_PUBLIC_KEY` (base64 DER Ed25519
 dan perangkat dapat dipaksa lewat `RLRADIUS_DEVICE_ID`.
 
 **Formalisasi (Batch K):** tanda tangan yang sama ditolak bila diputar ulang selama masih
-valid (replay guard in-memory, TTL 5 menit + 60 dtk; klaim dilepas bila respons ≥ 400),
-CORS dapat dibatasi lewat `RLRADIUS_CORS_ORIGIN` (bawaan `*`), dan setiap permintaan dicatat
-terstruktur `{scope:"rlradius.send", signature_mode:"ed25519", outcome}`. Kontrak lengkap:
+valid (replay guard in-memory, TTL 5 menit + 60 dtk; klaim dilepas bila respons ≥ 400 atau
+koneksi terputus sebelum selesai), CORS dapat dibatasi lewat `RLRADIUS_CORS_ORIGIN`
+(bawaan `*`), dan setiap permintaan dicatat terstruktur
+`{scope:"rlradius.send", signature_mode:"ed25519", outcome}`. `/ws` memakai
+`RLRADIUS_WS_TOKEN`; allowlist `RLRADIUS_WS_ALLOW_IPS` hanya memakai alamat tepercaya
+(socket, atau X-Forwarded-For paling kanan bila `RLRADIUS_TRUST_PROXY=1`). Kontrak lengkap:
 `shared-contracts/rlradius-vendor.md`.
 
 ---
