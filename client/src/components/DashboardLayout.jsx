@@ -18,6 +18,7 @@ import {
   MessageSquare,
   Send,
   Settings,
+  ShieldAlert,
   Smartphone,
   UserRound,
   Users,
@@ -394,6 +395,20 @@ export default function DashboardLayout() {
         </header>
 
         <main className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          {user?.is_admin && !user?.twofa_enabled ? (
+            <div className="mb-5 flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[12.5px] text-amber-800 sm:flex-row sm:items-center sm:justify-between">
+              <span className="flex items-start gap-2">
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                Akun admin wajib mengaktifkan 2FA. Fitur dasbor akan terkunci sampai 2FA aktif.
+              </span>
+              <Link
+                to="/app/settings"
+                className="shrink-0 rounded-lg bg-amber-600 px-3 py-1.5 text-[11.5px] font-bold text-white transition hover:bg-amber-700"
+              >
+                Aktifkan 2FA
+              </Link>
+            </div>
+          ) : null}
           <div key={location.pathname} className="animate-page">
             <Outlet />
           </div>

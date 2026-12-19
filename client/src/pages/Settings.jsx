@@ -228,6 +228,182 @@ function PasswordCard() {
   );
 }
 
+function TwofaCard({ user }) {
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const { data, isLoading } = useQuery({ queryKey: ['twofa'], queryFn: api.twofa.status });
+  const [setup, setSetup] = useState(null);
+  const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
+
+  const enabled = Boolean(data?.enabled);
+  const isAdmin = Boolean(user?.is_admin);
+
+  const start = useMutation({
+    mutationFn: api.twofa.start,
+    onSuccess: (payload) => {
+      setSetup(payload);
+      setCode('');
+    },
+    onError: (error) => toast.error(error.message),
+  });
+
+  const verify = useMutation({
+    mutationFn: () => api.twofa.verify({ code }),
+    onSuccess: () => {
+      setSetup(null);
+      setCode('');
+      queryClient.invalidateQueries({ queryKey: ['twofa'] });
+      queryClient.invalidateQueries({ queryKey: ['me'] });
+      toast.success('2FA berhasil diaktifkan.');
+    },
+    onError: (error) => toast.error(error.message),
+  });
+
+  const disable = useMutation({
+    mutationFn: () => api.twofa.disable({ password }),
+    onSuccess: () => {
+      setPassword('');
+      queryClient.invalidateQueries({ queryKey: ['twofa'] });
+      queryClient.invalidateQueries({ queryKey: ['me'] });
+      toast.success('2FA telah dinonaktifkan.');
+    },
+    onError: (error) => toast.error(error.message),
+  });
+
+  return (
+    <Card className="overflow-hidden">
+      <div className="border-b border-ink-100 px-5 py-4 sm:px-6">
+        <div className="flex items-center gap-2.5">
+          <span className="grid h-8 w-8 place-items-center rounded-lg bg-ink-50 text-ink-500 ring-1 ring-ink-100">
+            <ShieldCheck className="h-4 w-4" />
+          </span>
+          <div>
+            <h2 className="text-[14px] font-bold tracking-tight text-ink-900">Autentikasi Dua Faktor (2FA)</h2>
+            <p className="text-[11px] text-ink-400">
+              {isAdmin
+                ? 'Akun admin wajib memakai 2FA sebelum dapat mengakses fitur dasbor.'
+                : 'Lindungi akun dengan kode dari aplikasi authenticator (TOTP).'}
+            </p>
+          </div>
+          {!isLoading ? (
+            <span
+              className={cn(
+                'ml-auto rounded-full border px-2.5 py-1 text-[9.5px] font-bold',
+                enabled
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                  : 'border-amber-200 bg-amber-50 text-amber-700',
+              )}
+            >
+              {enabled ? 'Aktif' : 'Belum aktif'}
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="space-y-4 p-5 sm:p-6">
+        {isLoading ? (
+          <Skeleton className="h-24 rounded-xl" />
+        ) : enabled ? (
+          <div className="space-y-3">
+            <p className="flex items-start gap-2 text-[11.5px] leading-relaxed text-ink-500">
+              <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+              Setiap kali masuk, Anda akan diminta kode 6 digit dari aplikasi authenticator.
+            </p>
+            {isAdmin ? (
+              <p className="rounded-xl bg-ink-25 px-4 py-3 text-[10.5px] leading-relaxed text-ink-500 ring-1 ring-ink-100">
+                2FA tidak dapat dinonaktifkan untuk akun admin.
+              </p>
+            ) : (
+              <form
+                className="flex flex-col gap-3 rounded-xl bg-ink-25 px-4 py-3 ring-1 ring-ink-100 sm:flex-row sm:items-center"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (!password) {
+                    toast.error('Masukkan kata sandi untuk menonaktifkan 2FA.');
+                    return;
+                  }
+                  disable.mutate();
+                }}
+              >
+                <Input
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  placeholder="Kata sandi saat ini"
+                  className="sm:max-w-xs"
+                />
+                <Button type="submit" variant="outline" loading={disable.isPending} className="shrink-0">
+                  Nonaktifkan 2FA
+                </Button>
+              </form>
+            )}
+          </div>
+        ) : setup ? (
+          <div className="space-y-4">
+            <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start">
+              {setup.qr ? (
+                <img src={setup.qr} alt="QR 2FA" className="h-[180px] w-[180px] rounded-xl ring-1 ring-ink-100" />
+              ) : null}
+              <div className="min-w-0 space-y-2 text-[11.5px] leading-relaxed text-ink-600">
+                <p className="font-semibold text-ink-800">1. Pindai QR atau masukkan kunci manual ini:</p>
+                <div className="flex items-center gap-2 rounded-lg bg-ink-25 px-3 py-2 font-mono text-[11px] ring-1 ring-ink-100">
+                  <span className="truncate">{setup.secret}</span>
+                  <CopyButton value={setup.secret} />
+                </div>
+                <p>2. Masukkan kode 6 digit yang muncul di aplikasi untuk mengaktifkan.</p>
+              </div>
+            </div>
+            <form
+              className="flex flex-col gap-3 sm:flex-row sm:items-center"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!/^\d{6}$/.test(code)) {
+                  toast.error('Kode harus 6 digit.');
+                  return;
+                }
+                verify.mutate();
+              }}
+            >
+              <Input
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                value={code}
+                onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="Kode 6 digit"
+                className="tracking-[0.3em] sm:max-w-[180px]"
+              />
+              <Button type="submit" variant="brand" loading={verify.isPending}>
+                Aktifkan 2FA
+              </Button>
+              <Button type="button" variant="ghost" onClick={() => setSetup(null)}>
+                Batal
+              </Button>
+            </form>
+          </div>
+        ) : (
+          <div className="flex flex-col items-start justify-between gap-3 rounded-xl bg-ink-25 px-4 py-3 ring-1 ring-ink-100 sm:flex-row sm:items-center">
+            <p className="flex items-start gap-2 text-[10.5px] leading-relaxed text-ink-500">
+              <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-600" />
+              Gunakan Google Authenticator, Authy, atau aplikasi TOTP lain yang kompatibel.
+            </p>
+            <Button
+              variant="brand"
+              loading={start.isPending}
+              onClick={() => start.mutate()}
+              className="shrink-0"
+            >
+              Aktifkan 2FA
+            </Button>
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
 function ThemeCard() {
   const { theme, setTheme } = useTheme();
 
@@ -360,6 +536,7 @@ export default function Settings() {
           )}
           <ThemeCard />
           <PasswordCard />
+          <TwofaCard user={user} />
         </div>
 
         <div className="space-y-4 xl:sticky xl:top-24 xl:self-start">

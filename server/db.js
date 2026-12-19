@@ -12,6 +12,36 @@ db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 
 db.exec(`
+  CREATE TABLE IF NOT EXISTS rate_limits (
+    key TEXT PRIMARY KEY,
+    window_start INTEGER NOT NULL,
+    count INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS webhook_events (
+    event_id TEXT PRIMARY KEY,
+    provider TEXT NOT NULL,
+    received_at INTEGER NOT NULL,
+    payload_hash TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS idempotency_keys (
+    key TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    state TEXT NOT NULL,
+    response_status INTEGER,
+    response_body TEXT,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    PRIMARY KEY (key, scope)
+  );
+  CREATE INDEX IF NOT EXISTS idx_idempotency_expires ON idempotency_keys(expires_at);
+  CREATE TABLE IF NOT EXISTS wa_send_stats (
+    day TEXT NOT NULL,
+    signature_mode TEXT NOT NULL,
+    status_class TEXT NOT NULL,
+    count INTEGER NOT NULL,
+    PRIMARY KEY (day, signature_mode, status_class)
+  );
   CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -21,6 +51,14 @@ db.exec(`
     is_admin INTEGER NOT NULL DEFAULT 0,
     is_demo INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS user_twofa (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    pending_secret TEXT,
+    pending_at INTEGER,
+    secret TEXT,
+    enabled_at TEXT
   );
 
   CREATE TABLE IF NOT EXISTS devices (
@@ -149,6 +187,43 @@ db.exec(`
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
   );
 
+  CREATE TABLE IF NOT EXISTS pelanggan (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    nama_lengkap TEXT NOT NULL,
+    nomor_whatsapp TEXT NOT NULL,
+    paket TEXT NOT NULL,
+    harga INTEGER NOT NULL,
+    alamat TEXT,
+    status TEXT NOT NULL DEFAULT 'aktif',
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_pelanggan_user ON pelanggan(user_id);
+  CREATE INDEX IF NOT EXISTS idx_pelanggan_phone ON pelanggan(nomor_whatsapp);
+  CREATE INDEX IF NOT EXISTS idx_pelanggan_status ON pelanggan(status);
+
+  CREATE TABLE IF NOT EXISTS pengeluaran (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    device_id TEXT,
+    message_id TEXT UNIQUE,
+    tanggal TEXT NOT NULL,
+    bulan TEXT NOT NULL,
+    keterangan TEXT,
+    nominal INTEGER NOT NULL DEFAULT 0,
+    sumber TEXT NOT NULL DEFAULT 'ocr',
+    media_url TEXT,
+    ocr_text TEXT,
+    wa_id TEXT,
+    media_key TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_pengeluaran_user_bulan ON pengeluaran(user_id, bulan);
+  CREATE INDEX IF NOT EXISTS idx_pengeluaran_message ON pengeluaran(message_id);
+
   CREATE INDEX IF NOT EXISTS idx_messages_user_created ON messages(user_id, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_messages_device_created ON messages(device_id, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_messages_status_schedule ON messages(status, scheduled_at);
@@ -192,11 +267,30 @@ if (!messageColumns.some((column) => column.name === 'ocr_text')) {
 if (!messageColumns.some((column) => column.name === 'ocr_amount')) {
   db.exec('ALTER TABLE messages ADD COLUMN ocr_amount INTEGER');
 }
+// Baris tabel pengeluaran (JSON) hasil pembacaan foto berbentuk tabel: satu
+// foto bisa memuat banyak baris kredit.
+if (!messageColumns.some((column) => column.name === 'ocr_rows')) {
+  db.exec('ALTER TABLE messages ADD COLUMN ocr_rows TEXT');
+}
 // JID pengirim di grup (peserta), agar nama pembayar bisa dipasangkan walau
 // push name berubah. Untuk obrolan pribadi nilainya sama dengan JID lawan.
 if (!messageColumns.some((column) => column.name === 'sender_jid')) {
   db.exec('ALTER TABLE messages ADD COLUMN sender_jid TEXT');
 }
+
+// Dedup lintas perangkat: satu media WhatsApp punya wa_id sama walau diterima
+// beberapa perangkat, sehingga pengeluaran tidak tercatat dua kali.
+const expenseColumns = db.prepare('PRAGMA table_info(pengeluaran)').all();
+if (!expenseColumns.some((column) => column.name === 'wa_id')) {
+  db.exec('ALTER TABLE pengeluaran ADD COLUMN wa_id TEXT');
+}
+// Kunci dedup isi media (hash file): foto yang sama bisa dikirim ulang atau
+// diterima perangkat lain dengan ID media berbeda.
+if (!expenseColumns.some((column) => column.name === 'media_key')) {
+  db.exec('ALTER TABLE pengeluaran ADD COLUMN media_key TEXT');
+}
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_pengeluaran_wa ON pengeluaran(wa_id) WHERE wa_id IS NOT NULL');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_pengeluaran_media ON pengeluaran(media_key) WHERE media_key IS NOT NULL');
 
 // Migrasi kolom kontak untuk placeholder email/kota (data pelanggan).
 const contactColumns = db.prepare('PRAGMA table_info(contacts)').all();
@@ -633,6 +727,39 @@ function seedDemo() {
 
   seed();
   console.log(`[tristan] Data demo dibuat → login: demo@tristan.id / ${demoPassword}`);
+}
+
+/** Pembatas laju persisten di SQLite (fixed window). */
+export function hitRateLimit(key, max, windowMs) {
+  const t = Date.now();
+  const row = db.prepare(`
+    INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1)
+    ON CONFLICT(key) DO UPDATE SET
+      count = CASE WHEN window_start <= ? THEN 1 ELSE count + 1 END,
+      window_start = CASE WHEN window_start <= ? THEN ? ELSE window_start END
+    RETURNING window_start, count`).get(key, t, t - windowMs, t - windowMs, t);
+  if (row.count === 1 && Math.random() < 0.01) {
+    db.prepare('DELETE FROM rate_limits WHERE window_start < ?').run(t - 24 * 3600_000);
+  }
+  const reset = row.window_start + windowMs;
+  return { allowed: row.count <= max, remaining: Math.max(0, max - row.count), retryAfter: Math.max(0, Math.ceil((reset - t) / 1000)), reset };
+}
+
+/** Klaim event webhook; false bila sudah pernah diproses (replay). */
+export function claimWebhookEvent(eventId, provider, payloadHash) {
+  const t = Date.now();
+  const res = db.prepare(
+    `INSERT INTO webhook_events (event_id, provider, received_at, payload_hash)
+     VALUES (?, ?, ?, ?) ON CONFLICT(event_id) DO NOTHING`,
+  ).run(String(eventId), String(provider), t, String(payloadHash));
+  if (Math.random() < 0.01) {
+    db.prepare('DELETE FROM webhook_events WHERE received_at < ?').run(t - 7 * 86400_000);
+  }
+  return res.changes === 1;
+}
+
+export function releaseWebhookEvent(eventId) {
+  db.prepare('DELETE FROM webhook_events WHERE event_id = ?').run(String(eventId));
 }
 
 export { db, displayPhone };

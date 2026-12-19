@@ -1,0 +1,11 @@
+[Unit]
+Description=Jalankan pemantau signature Wagateway tiap jam
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=120
+Persistent=true
+Unit=wagateway-signature-monitor.service
+
+[Install]
+WantedBy=timers.target

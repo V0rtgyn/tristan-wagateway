@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, ArrowRight, Eye, EyeOff, Lock, Mail } from 'lucide-react';
+import { AlertCircle, ArrowRight, Eye, EyeOff, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { Button, Field, Input, useToast } from '../components/ui.jsx';
 import AuthLayout from '../components/AuthLayout.jsx';
@@ -11,6 +11,7 @@ export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [twofaCode, setTwofaCode] = useState('');
   const [turnstileToken, setTurnstileToken] = useState(null);
   const [turnstileReset, setTurnstileReset] = useState(0);
   const [formError, setFormError] = useState('');
@@ -35,6 +36,8 @@ export default function Login() {
       navigate(from?.startsWith('/app') ? from : '/app', { replace: true });
     },
   });
+
+  const needTwofa = Boolean(login.error?.fields?.twofa_code);
 
   useEffect(() => {
     if (login.isError) {
@@ -122,6 +125,25 @@ export default function Login() {
             </button>
           </div>
         </Field>
+
+        {needTwofa ? (
+          <Field label="Kode 2FA" htmlFor="twofa_code" error={login.error?.fields?.twofa_code}>
+            <div className="relative">
+              <ShieldCheck className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
+              <Input
+                id="twofa_code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                required
+                value={twofaCode}
+                onChange={(event) => setTwofaCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="6 digit dari aplikasi authenticator"
+                className="pl-10 tracking-[0.3em]"
+              />
+            </div>
+          </Field>
+        ) : null}
 
         <TurnstileWidget
           action="login"

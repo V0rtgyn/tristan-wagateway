@@ -17,8 +17,12 @@ import {
   uid,
 } from './utils.js';
 import { renderTemplate } from './recipients.js';
+import { maybeRunSyncCommand } from './rlsync.js';
 import { saveIncomingMedia, ocrImage, extractAmountsFromOcr } from './media.js';
+import { recordExpense, hasExpenseIntent } from './expenses.js';
+import { extractExpenseRows } from './expense_table.js';
 import { fetchMedia } from './ssrf.js';
+import { isOutgoingId, noteOutgoingId } from './outgoing.js';
 
 const inFlight = new Set();
 const autoReplyCooldown = new Map();
@@ -214,6 +218,7 @@ export async function processMessage(messageId) {
         throw new Error('Isi pesan kosong.');
       }
       const result = await sock.sendMessage(row.to_jid, content);
+      noteOutgoingId(result?.key?.id);
       const sentAt = nowIso();
       db.prepare(`
         UPDATE messages
@@ -437,6 +442,7 @@ async function maybeAutoReply(device, remoteJid, text, pushName) {
   });
   try {
     const sent = await socks.sendMessage(remoteJid, { text: reply });
+    noteOutgoingId(sent?.key?.id);
     const now = nowIso();
     db.prepare(`
       INSERT INTO messages (
@@ -467,7 +473,26 @@ export async function handleIncoming(deviceId, payload) {
   const messages = Array.isArray(payload?.messages) ? payload.messages : [];
   for (const incoming of messages.slice(0, 50)) {
     const key = incoming?.key;
-    if (!incoming?.message || !key?.remoteJid || key.fromMe) continue;
+    if (!incoming?.message || !key?.remoteJid) continue;
+
+    // Pesan dari nomor perangkat sendiri (key.fromMe) juga diproses: admin
+    // kadang mengirim gambar nota + teks "pengeluaran" dari nomor perangkat
+    // itu sendiri ke grup. Echo ini ditunda sebentar agar pesan yang benar-
+    // benar dikirim gateway (rekap/auto-reply) sempat tercatat di outgoingIds
+    // atau tabel messages, lalu disimpan dengan arah 'self'.
+    const isSelf = Boolean(key.fromMe);
+    if (isSelf && !payload?.__selfReady) {
+      if (key.remoteJid.endsWith('@g.us') && key.id) {
+        setTimeout(() => {
+          handleIncoming(deviceId, { messages: [incoming], __selfReady: true }).catch((error) =>
+            console.error('[tristan] Pesan sendiri gagal diproses:', error.message),
+          );
+        }, 4000);
+      }
+      continue;
+    }
+    if (isSelf && isOutgoingId(key.id)) continue;
+
     const remoteJid = key.remoteJid;
     if (remoteJid === 'status@broadcast' || remoteJid.endsWith('@broadcast')) continue;
     if (key.id) {
@@ -488,16 +513,21 @@ export async function handleIncoming(deviceId, payload) {
         : nowIso();
 
     const id = uid('msg');
-    const senderJid = key.participant || key.participantAlt || null;
+    const direction = isSelf ? 'self' : 'in';
+    const senderJid =
+      key.participant ||
+      key.participantAlt ||
+      (isSelf && device.phone ? `${device.phone}@s.whatsapp.net` : null);
     db.prepare(`
       INSERT INTO messages (
         id, user_id, device_id, campaign_id, direction, type, to_jid, to_name,
         body, status, wa_message_id, sender_jid, created_at
-      ) VALUES (?, ?, ?, NULL, 'in', ?, ?, ?, ?, 'received', ?, ?, ?)
+      ) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, 'received', ?, ?, ?)
     `).run(
       id,
       device.user_id,
       device.id,
+      direction,
       content.type,
       remoteJid,
       pushName || jidToPhone(remoteJid),
@@ -532,6 +562,45 @@ export async function handleIncoming(deviceId, payload) {
                 params.push(best);
               }
             }
+            // Catat sebagai pengeluaran bila caption/teks OCR/chat sekitar
+            // memuat kata kunci "pengeluaran", atau bila foto dikirim ke grup
+            // khusus pengeluaran. Foto tabel dibaca per baris kredit.
+            try {
+              const intent = hasExpenseIntent({
+                deviceId: device.id,
+                senderJid,
+                createdAt,
+                caption: content.text,
+                ocrText: ocr?.text || '',
+                toJid: remoteJid,
+              });
+              const tableRows = intent ? await extractExpenseRows(saved.absPath) : null;
+              if (tableRows && tableRows.length) {
+                fields.push('ocr_rows = ?');
+                params.push(JSON.stringify(tableRows));
+              }
+              recordExpense({
+                deviceId: device.id,
+                userId: device.user_id,
+                messageId: id,
+                createdAt,
+                caption: content.text,
+                ocrText: ocr?.text || '',
+                nominal: tableRows && tableRows.length
+                  ? tableRows.reduce((max, row) => Math.max(max, row.nominal), 0)
+                  : ocr
+                    ? ocr.amounts.find((n) => n >= 1000) || 0
+                    : 0,
+                mediaUrl: saved.media_url,
+                senderJid,
+                toJid: remoteJid,
+                waId: key.id || null,
+                mediaKey: saved.sha256 || null,
+                rows: tableRows || undefined,
+              });
+            } catch (error) {
+              console.error('[tristan] Gagal menyimpan pengeluaran:', error.message);
+            }
           }
           params.push(id);
           db.prepare(`UPDATE messages SET ${fields.join(', ')} WHERE id = ?`).run(...params);
@@ -540,14 +609,25 @@ export async function handleIncoming(deviceId, payload) {
     }
 
     const row = db.prepare('SELECT * FROM messages WHERE id = ?').get(id);
-    fireWebhook(device, 'message.incoming', {
-      ...rowToMessage(row, device),
-      from: remoteJid,
-      from_phone: jidToPhone(remoteJid),
-      push_name: pushName,
-    }).catch(() => {});
+    if (!isSelf) {
+      fireWebhook(device, 'message.incoming', {
+        ...rowToMessage(row, device),
+        from: remoteJid,
+        from_phone: jidToPhone(remoteJid),
+        push_name: pushName,
+      }).catch(() => {});
 
-    await maybeAutoReply(device, remoteJid, content.text, pushName);
+      // Perintah "sync RL" di grup billing: minta dashboard menyinkronkan
+      // pembayaran RLRadius lalu mengirim laporannya ke grup.
+      maybeRunSyncCommand({
+        deviceId: device.id,
+        remoteJid,
+        text: content.text,
+        messageId: key.id,
+      });
+
+      await maybeAutoReply(device, remoteJid, content.text, pushName);
+    }
   }
 }
 

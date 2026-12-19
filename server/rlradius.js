@@ -305,8 +305,36 @@ function watchDevice(ws, deviceId, timeoutMs = 60000) {
 
 export function attachRlRadiusWebSocket(server) {
   const wss = new WebSocketServer({ server, path: '/ws' });
+  const wsToken = String(process.env.RLRADIUS_WS_TOKEN || '').trim();
+  const allowIps = String(process.env.RLRADIUS_WS_ALLOW_IPS || '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
 
-  wss.on('connection', (ws) => {
+  if (wsToken.length < 16 && allowIps.length === 0) {
+    console.warn('[rlradius] RLRADIUS_WS_TOKEN/RLRADIUS_WS_ALLOW_IPS kosong — semua koneksi /ws akan ditolak.');
+  }
+
+  wss.on('connection', (ws, req) => {
+    const url = new URL(req.url || '/ws', 'http://localhost');
+    const provided = String(
+      url.searchParams.get('token') || req.headers['x-rl-ws-token'] || '',
+    ).trim();
+    let ok = false;
+    if (wsToken.length >= 16 && provided.length === wsToken.length) {
+      ok = crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(wsToken));
+    }
+    if (!ok && allowIps.length > 0) {
+      const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+      const cf = String(req.headers['cf-connecting-ip'] || '').trim();
+      const remote = String(req.socket?.remoteAddress || '').replace(/^::ffff:/, '');
+      ok = [remote, fwd, cf].some((ip) => ip && allowIps.includes(ip));
+    }
+    if (!ok) {
+      console.warn('[rlradius] WebSocket ditolak: token/IP panel tidak diizinkan.');
+      ws.close(1008, 'unauthorized');
+      return;
+    }
     ws.on('error', (error) => console.warn('[rlradius] WebSocket error:', error.message));
 
     ws.on('message', async (raw) => {

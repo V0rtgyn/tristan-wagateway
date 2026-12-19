@@ -1,7 +1,8 @@
 import express from 'express';
+import crypto from 'node:crypto';
 import rateLimit from 'express-rate-limit';
 import QRCode from 'qrcode';
-import { db } from '../db.js';
+import { db, claimWebhookEvent, releaseWebhookEvent } from '../db.js';
 import { requireAuth } from '../auth.js';
 import {
   applyProviderUpdate,
@@ -35,6 +36,7 @@ import {
   tristanpayConfigured,
   tristanpayWebhookConfigured,
   verifyWebhookSignature as verifyTristanpayWebhook,
+  verifyTristanSignatureV1,
 } from '../tristanpay.js';
 import {
   assert,
@@ -419,7 +421,13 @@ router.post('/webhook/tristanpay', (req, res) => {
 
   const raw = typeof req.rawBody === 'string' ? req.rawBody : '';
   const signature = req.get('x-tristanpay-signature') || '';
-  if (!verifyTristanpayWebhook(raw, signature)) {
+  const timestamp = req.get('x-tristanpay-timestamp') || '';
+  const v1Header = req.get('x-tristan-signature');
+  // Utamakan format internal baru; header v1 yang ada tetapi salah = tolak.
+  const valid = v1Header
+    ? verifyTristanSignatureV1(raw, v1Header)
+    : verifyTristanpayWebhook(raw, signature, undefined, timestamp);
+  if (!valid) {
     console.warn('[tristanpay] Webhook dengan signature tidak valid ditolak.');
     res.status(401).json({ ok: false, error: 'invalid signature' });
     return;
@@ -437,6 +445,13 @@ router.post('/webhook/tristanpay', (req, res) => {
     return;
   }
 
+  const rawHash = crypto.createHash('sha256').update(raw).digest('hex');
+  const eventId = req.get('x-tristan-delivery') || `tristanpay:${rawHash}`;
+  if (!claimWebhookEvent(eventId, 'tristanpay', rawHash)) {
+    res.json({ ok: true, duplicate: true });
+    return;
+  }
+
   try {
     const result = applyProviderUpdate(orderId, tristanpayFromWebhook(payload));
     if (!result.payment) {
@@ -444,6 +459,7 @@ router.post('/webhook/tristanpay', (req, res) => {
     }
     res.json({ ok: true });
   } catch (error) {
+    releaseWebhookEvent(eventId);
     console.error('[tristanpay] Gagal memproses webhook:', error);
     res.status(500).json({ ok: false, error: 'error' });
   }
@@ -479,6 +495,14 @@ router.post('/webhook', (req, res) => {
     return;
   }
 
+  // Dedupe/replay: notifikasi identik tidak diproses ulang.
+  const suipayHash = crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+  const suipayEventId = `suipay:${payload.tradeNo || payload.transactionId || payload.orderId || orderId}:${payload.orderStatus ?? ''}:${suipayHash.slice(0, 16)}`;
+  if (!claimWebhookEvent(suipayEventId, 'suipay', suipayHash)) {
+    res.send('ok');
+    return;
+  }
+
   try {
     const result = applyProviderUpdate(orderId, providerFromWebhook(payload));
     if (!result.payment) {
@@ -486,6 +510,7 @@ router.post('/webhook', (req, res) => {
     }
     res.send('ok');
   } catch (error) {
+    releaseWebhookEvent(suipayEventId);
     console.error('[suipay] Gagal memproses webhook:', error);
     res.status(500).send('error');
   }

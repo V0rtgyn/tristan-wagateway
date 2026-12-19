@@ -58,6 +58,12 @@ export const api = {
   login: (body) => request('/api/auth/login', { method: 'POST', body }),
   register: (body) => request('/api/auth/register', { method: 'POST', body }),
   logout: () => request('/api/auth/logout', { method: 'POST' }),
+  twofa: {
+    status: () => request('/api/auth/2fa'),
+    start: () => request('/api/auth/2fa/start', { method: 'POST' }),
+    verify: (body) => request('/api/auth/2fa/verify', { method: 'POST', body }),
+    disable: (body) => request('/api/auth/2fa/disable', { method: 'POST', body }),
+  },
   updateProfile: (body) => request('/api/auth/profile', { method: 'PATCH', body }),
   updatePassword: (body) => request('/api/auth/password', { method: 'POST', body }),
 

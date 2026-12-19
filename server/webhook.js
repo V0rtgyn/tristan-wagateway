@@ -16,17 +16,28 @@ function publicDevice(device) {
 export async function fireWebhook(device, event, data) {
   if (!device?.webhook_url) return;
 
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
   const payload = {
+    id,
     event,
     device: publicDevice(device),
     data,
-    timestamp: new Date().toISOString(),
+    created_at: now,
+    // Dipertahankan untuk kompatibilitas konsumen lama.
+    timestamp: now,
   };
   const body = JSON.stringify(payload);
-  const signature = crypto
-    .createHmac('sha256', device.webhook_secret || '')
-    .update(body)
-    .digest('hex');
+  const secret = device.webhook_secret || '';
+  if (!secret) {
+    // Jangan menandatangani dengan kunci kosong (dapat dipalsukan siapa pun).
+    log.warn({ device: device.id, event }, 'webhook_secret kosong; webhook dibatalkan');
+    return;
+  }
+  const ts = String(Math.floor(Date.now() / 1000));
+  // Legacy: HMAC(raw body) — dipertahankan selama masa transisi.
+  const legacySignature = crypto.createHmac('sha256', secret).update(body).digest('hex');
+  const v1 = crypto.createHmac('sha256', secret).update(`${ts}.${body}`).digest('hex');
 
   try {
     const response = await safeRequest(device.webhook_url, {
@@ -35,7 +46,11 @@ export async function fireWebhook(device, event, data) {
         'Content-Type': 'application/json',
         'User-Agent': 'TristanWhatsappGateway/1.0',
         'X-Tristan-Event': event,
-        'X-Tristan-Signature': signature,
+        // Kontrak internal v1 (shared-contracts/webhook-signature.md).
+        'X-Tristan-Signature': `t=${ts},v1=${v1}`,
+        'X-Tristan-Delivery': id,
+        // Format lama ditempatkan di header terpisah agar penerima bertahap tetap jalan.
+        'X-Tristan-Legacy-Signature': legacySignature,
       },
       body,
       timeoutMs: 8000,

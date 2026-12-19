@@ -107,6 +107,7 @@ export async function saveIncomingMedia(deviceId, incoming, waMessageId) {
     kind: found.kind,
     mimetype: node.mimetype || null,
     bytes: buffer.length,
+    sha256: crypto.createHash('sha256').update(buffer).digest('hex'),
     absPath: abs,
     // URL relatif yang dipakai dashboard; host diisi oleh pemanggil bila perlu.
     media_path: `/media/inbox/${rel}`,
@@ -210,20 +211,25 @@ function toNumber(chunk) {
  * tesseract tidak tersedia / gagal.
  */
 export async function ocrImage(absPath) {
-  try {
-    const { stdout } = await execFileAsync(
-      process.env.TESSERACT_BIN || 'tesseract',
-      [absPath, 'stdout', '-l', process.env.OCR_LANG || 'eng', '--psm', '6'],
-      { timeout: OCR_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 },
-    );
-    const text = String(stdout || '').trim();
-    return { text, amounts: extractAmountsFromOcr(text) };
-  } catch (error) {
-    if (error?.code !== 'ENOENT') {
-      console.error('[tristan] OCR gagal:', error.message);
-    } else {
-      console.warn('[tristan] tesseract tidak ditemukan; OCR dilewati.');
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      const { stdout } = await execFileAsync(
+        process.env.TESSERACT_BIN || 'tesseract',
+        [absPath, 'stdout', '-l', process.env.OCR_LANG || 'eng', '--psm', '6'],
+        { timeout: OCR_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 },
+      );
+      const text = String(stdout || '').trim();
+      return { text, amounts: extractAmountsFromOcr(text) };
+    } catch (error) {
+      if (error?.code === 'ENOENT') {
+        console.warn('[tristan] tesseract tidak ditemukan; OCR dilewati.');
+        return null;
+      }
+      console.error(`[tristan] OCR gagal (percobaan ${attempt}):`, error.message);
+      if (attempt >= 2) return null;
+      // Beberapa gambar dijalankan bersamaan; beri jeda lalu coba sekali lagi.
+      await new Promise((resolve) => setTimeout(resolve, 1500 + Math.random() * 1500));
     }
-    return null;
   }
+  return null;
 }

@@ -2,6 +2,8 @@ import express from 'express';
 import { db } from '../db.js';
 import { deviceTokenAuth } from '../auth.js';
 import { getState } from '../devices.js';
+import { idempotencyGuard } from '../idempotency.js';
+import { logSignature, requireInternalSignature } from '../internal-signature.js';
 import { pacingStatus } from '../pacing.js';
 import { processDue, scheduleMessages } from '../messaging.js';
 import { resolveRecipients } from '../recipients.js';
@@ -16,7 +18,7 @@ import { assertSafeUrl } from '../ssrf.js';
 const router = express.Router();
 const MESSAGE_TYPES = ['text', 'image', 'video', 'audio', 'document'];
 
-router.post('/', deviceTokenAuth, async (req, res) => {
+router.post('/', deviceTokenAuth, logSignature, requireInternalSignature, idempotencyGuard, async (req, res) => {
   const countryCode =
     String(req.body?.countryCode || req.body?.country_code || '62').replace(/\D/g, '').slice(0, 4) ||
     '62';
@@ -150,9 +152,34 @@ export function deviceInboxHandler(req, res) {
   const search = String(req.query.q || '').trim();
   const jid = String(req.query.jid || '').trim();
   const onlyGroups = String(req.query.group || '') === '1' || String(req.query.group || '').toLowerCase() === 'true';
+  // self=1 menyertakan pesan dari nomor perangkat sendiri (arah 'self'),
+  // mis. gambar nota + teks "pengeluaran" yang dikirim admin ke grup. WhatsApp
+  // hanya mengirim echo fromMe ke sebagian perangkat tertaut, jadi pesan self
+  // dari perangkat lain dengan nomor yang sama ikut disertakan.
+  const includeSelf = ['1', 'true', 'yes', 'on'].includes(
+    String(req.query.self || '').toLowerCase(),
+  );
 
-  const where = ["m.direction = 'in'", 'm.device_id = ?'];
-  const params = [req.device.id];
+  const where = [];
+  const params = [];
+  if (includeSelf) {
+    const phone = String(req.device.phone || '').trim();
+    const siblings = phone
+      ? db
+          .prepare('SELECT id FROM devices WHERE user_id = ? AND phone = ?')
+          .all(req.device.user_id, phone)
+          .map((row) => row.id)
+      : [];
+    if (!siblings.includes(req.device.id)) siblings.push(req.device.id);
+    const placeholders = siblings.map(() => '?').join(',');
+    where.push(
+      `((m.direction = 'in' AND m.device_id = ?) OR (m.direction = 'self' AND m.device_id IN (${placeholders})))`,
+    );
+    params.push(req.device.id, ...siblings);
+  } else {
+    where.push("m.direction = 'in'", 'm.device_id = ?');
+    params.push(req.device.id);
+  }
 
   if (jid) {
     where.push('m.to_jid = ?');
@@ -172,7 +199,7 @@ export function deviceInboxHandler(req, res) {
   const items = db
     .prepare(`
       SELECT m.id, m.device_id, m.to_jid AS from_jid, m.to_name AS from_name,
-             m.body, m.type, m.media_url, m.ocr_text, m.ocr_amount, m.sender_jid,
+             m.direction, m.body, m.type, m.media_url, m.ocr_text, m.ocr_amount, m.ocr_rows, m.sender_jid,
              m.wa_message_id, m.created_at
       FROM messages m
       WHERE ${whereSql}
@@ -181,11 +208,62 @@ export function deviceInboxHandler(req, res) {
     `)
     .all(...params, limit, offset);
 
+  // Sertakan pencocokan pelanggan berdasarkan nama dari teks pesan,
+  // agar dashboard dapat menampilkan paket & harga pelanggan untuk
+  // konfirmasi nominal pembayaran (terutama pembayaran tunai/cash).
+  const userId = req.device.user_id;
+  const pelangganList = db.prepare('SELECT * FROM pelanggan WHERE user_id = ?').all(userId);
+
+  function cleanNameForMatch(text) {
+    let s = String(text || '').toLowerCase();
+    s = s.replace(/\b(cash|tunai|lunas|sudah|done|ok|oke|ya|min|admin)\b/gi, ' ');
+    s = s.replace(/rp\.?\s*\d[\d.,]*/gi, ' ');
+    s = s.replace(/\d[\d.,]*\s*(rb|ribu|k|jt|juta)?/gi, ' ');
+    s = s.replace(/[^\p{L}\s'.-]/gu, ' ');
+    return s.replace(/\s+/g, ' ').trim();
+  }
+
+  function matchPelangganByName(nameText) {
+    if (!pelangganList.length || !nameText) return null;
+    const name = cleanNameForMatch(nameText);
+    if (!name) return null;
+    // 1. Exact match (case-insensitive)
+    for (const p of pelangganList) {
+      if (String(p.nama_lengkap || '').toLowerCase() === name) return p;
+    }
+    // 2. Contains match
+    for (const p of pelangganList) {
+      const pname = String(p.nama_lengkap || '').toLowerCase().trim();
+      if (pname && (name.includes(pname) || pname.includes(name))) return p;
+    }
+    return null;
+  }
+
+  const itemsWithPelanggan = items.map((item) => {
+    const body = String(item.body || '');
+    const pel = matchPelangganByName(body);
+    const amt = Number(item.ocr_amount || 0);
+    return {
+      ...item,
+      pelanggan: pel ? {
+        id: pel.id,
+        nama_lengkap: pel.nama_lengkap,
+        nomor_whatsapp: pel.nomor_whatsapp,
+        paket: pel.paket,
+        harga: pel.harga,
+        alamat: pel.alamat,
+        status: pel.status,
+        selisih: amt - pel.harga,
+        cocok: amt === pel.harga && amt > 0,
+      } : null,
+    };
+  });
+
   res.json({
     status: true,
     ok: true,
     data: {
-      items,
+      items: itemsWithPelanggan,
       total,
       page,
       limit,

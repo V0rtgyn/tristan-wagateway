@@ -110,12 +110,44 @@ export function computeWebhookSignature(rawBody, secret = WEBHOOK_SECRET) {
   return crypto.createHmac('sha256', secret).update(String(rawBody || ''), 'utf8').digest('hex');
 }
 
-export function verifyWebhookSignature(rawBody, signature, secret = WEBHOOK_SECRET) {
+export function verifyWebhookSignature(rawBody, signature, secret = WEBHOOK_SECRET, timestamp = '') {
   if (!secret) return false;
   const given = String(signature || '').trim().toLowerCase();
   if (!/^[a-f0-9]{64}$/.test(given)) return false;
-  const expected = computeWebhookSignature(rawBody, secret);
-  return crypto.timingSafeEqual(Buffer.from(given, 'hex'), Buffer.from(expected, 'hex'));
+  // Header timestamp wajib dan masih dalam jendela ±5 menit.
+  const ts = String(timestamp || '').trim();
+  if (!/^\d+$/.test(ts)) return false;
+  if (Math.abs(Math.floor(Date.now() / 1000) - Number(ts)) > 300) return false;
+  const expected = crypto.createHmac('sha256', secret).update(ts).update(String(rawBody || ''), 'utf8').digest('hex');
+  const a = Buffer.from(given, 'hex');
+  const b = Buffer.from(expected, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+/**
+ * Verifikasi format internal baru `X-Tristan-Signature: t=<unix>,v1=<hex>`
+ * (shared-contracts/webhook-signature.md). v1 = HMAC(secret, "<t>." + raw).
+ */
+export function verifyTristanSignatureV1(rawBody, header, secret = WEBHOOK_SECRET, nowSec = Math.floor(Date.now() / 1000)) {
+  if (!secret) return false;
+  if (!header) return false;
+  let t = '';
+  let v1 = '';
+  for (const part of String(header).split(',')) {
+    const eq = part.indexOf('=');
+    if (eq === -1) continue;
+    const key = part.slice(0, eq).trim();
+    const value = part.slice(eq + 1).trim();
+    if (key === 't') t = value;
+    else if (key === 'v1') v1 = value;
+  }
+  if (!/^\d+$/.test(t) || !/^[a-f0-9]{64}$/i.test(v1)) return false;
+  const tsNum = Number(t);
+  if (tsNum > nowSec + 60 || Math.abs(nowSec - tsNum) > 300) return false;
+  const expected = crypto.createHmac('sha256', secret).update(t).update('.').update(String(rawBody || ''), 'utf8').digest('hex');
+  const a = Buffer.from(v1.toLowerCase(), 'hex');
+  const b = Buffer.from(expected, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 export { BASE_URL as TRISTANPAY_BASE_URL };

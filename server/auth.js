@@ -44,6 +44,11 @@ export function clearAuthCookie(res) {
   res.clearCookie(COOKIE_NAME, { path: '/' });
 }
 
+export function isTwofaEnabled(userId) {
+  const row = db.prepare('SELECT secret FROM user_twofa WHERE user_id = ?').get(userId);
+  return Boolean(row?.secret);
+}
+
 export function publicUser(user) {
   if (!user) return null;
   return {
@@ -53,6 +58,7 @@ export function publicUser(user) {
     plan: user.plan,
     plan_expires_at: user.plan_expires_at || null,
     is_admin: Boolean(user.is_admin),
+    twofa_enabled: isTwofaEnabled(user.id),
     created_at: user.created_at,
   };
 }
@@ -74,6 +80,15 @@ export function requireAuth(req, res, next) {
     if (!found) throw new Error('user not found');
     if ((payload.tv || 0) !== (found.token_version || 0)) throw new Error('session revoked');
     const user = expireUserPlan(found);
+    // Akun admin wajib 2FA aktif; endpoint /api/auth tetap terbuka agar dapat mendaftarkan perangkat.
+    // Escape hatch operasional: TWOFA_ADMIN_ENFORCE=false hanya untuk keadaan darurat.
+    if (process.env.TWOFA_ADMIN_ENFORCE !== 'false'
+      && user.is_admin && !isTwofaEnabled(user.id)
+      && !String(req.originalUrl || '').startsWith('/api/auth')) {
+      throw httpError(403, 'Akun admin wajib mengaktifkan 2FA. Buka Pengaturan > Keamanan untuk mendaftarkan aplikasi authenticator.', {
+        twofa_setup_required: 'Aktifkan 2FA terlebih dahulu.',
+      });
+    }
     req.user = user;
     next();
   } catch {

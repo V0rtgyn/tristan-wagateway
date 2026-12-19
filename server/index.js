@@ -4,8 +4,7 @@ import path from 'node:path';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
-import rateLimit from 'express-rate-limit';
-import { db } from './db.js';
+import { db, hitRateLimit } from './db.js';
 import { deviceTokenAuth, requireAdmin, requireAuth } from './auth.js';
 import { publicTurnstileConfig } from './turnstile.js';
 import { httpError } from './utils.js';
@@ -18,6 +17,8 @@ import messagesRouter from './routes/messages.js';
 import campaignsRouter from './routes/campaigns.js';
 import templatesRouter from './routes/templates.js';
 import contactsRouter from './routes/contacts.js';
+import pelangganRouter from './routes/pelanggan.js';
+import pengeluaranRouter from './routes/pengeluaran.js';
 import autorepliesRouter from './routes/autoreplies.js';
 import statsRouter from './routes/stats.js';
 import adminRouter from './routes/admin.js';
@@ -50,9 +51,14 @@ app.disable('x-powered-by');
 // Hanya percaya X-Forwarded-For dari proxy lokal (nginx), bukan dari klien LAN.
 if (process.env.TRUST_PROXY === 'true') app.set('trust proxy', 'loopback');
 
+const corsOrigins = process.env.CORS_ORIGIN
+  ? process.env.CORS_ORIGIN.split(',').map((v) => v.trim()).filter(Boolean)
+  : process.env.NODE_ENV === 'production'
+    ? []
+    : true;
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : true,
+    origin: corsOrigins,
     credentials: true,
   }),
 );
@@ -72,6 +78,24 @@ app.use(express.urlencoded({
   },
 }));
 app.use(cookieParser());
+// Pertahanan CSRF: permintaan pengubah data yang membawa cookie sesi wajib
+// berasal dari origin yang diizinkan (atau same-origin).
+const explicitOrigins = Array.isArray(corsOrigins) ? new Set(corsOrigins) : new Set();
+app.use((req, res, next) => {
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
+  if (!req.cookies?.twg_token) return next();
+  const fetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+  if (fetchSite === 'cross-site') return res.status(403).json({ ok: false, error: 'Permintaan lintas situs ditolak.' });
+  const origin = req.headers.origin;
+  if (!origin) {
+    if (process.env.NODE_ENV === 'production') return res.status(403).json({ ok: false, error: 'Origin wajib untuk permintaan ber-sesi.' });
+    return next();
+  }
+  let hostOk = false;
+  try { hostOk = new URL(origin).host === req.get('host'); } catch { hostOk = false; }
+  if (!hostOk && !explicitOrigins.has(origin)) return res.status(403).json({ ok: false, error: 'Origin tidak diizinkan.' });
+  return next();
+});
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -82,13 +106,10 @@ app.use((req, res, next) => {
   next();
 });
 
-const publicLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  limit: 120,
-  standardHeaders: 'draft-8',
-  legacyHeaders: false,
-  message: { status: false, reason: 'Batas permintaan API tercapai. Coba lagi sebentar lagi.' },
-});
+const publicLimiter = (req, res, next) => {
+  if (hitRateLimit(`public:${req.ip || 'local'}`, 120, 60_000).allowed) return next();
+  return res.status(429).json({ status: false, reason: 'Batas permintaan API tercapai. Coba lagi sebentar lagi.' });
+};
 
 app.get('/api/health', (req, res) => {
   res.json({
@@ -126,7 +147,14 @@ app.get('/media/inbox/:device/:day/:file', publicLimiter, deviceTokenAuth, (req,
   for (const part of [device, day, file]) {
     if (!/^[a-zA-Z0-9_.-]+$/.test(part)) return next(httpError(400, 'Path media tidak valid.'));
   }
-  if (device !== req.device.id) return next(httpError(403, 'Media milik perangkat lain.'));
+  // Media boleh diakses perangkat lain milik akun yang sama (mis. pesan dari
+  // nomor sendiri yang echo-nya hanya diterima sebagian perangkat tertaut).
+  if (device !== req.device.id) {
+    const owner = db.prepare('SELECT user_id FROM devices WHERE id = ?').get(device);
+    if (!owner || owner.user_id !== req.device.user_id) {
+      return next(httpError(403, 'Media milik perangkat lain.'));
+    }
+  }
   const abs = path.resolve(MEDIA_DIR, device, day, file);
   if (!abs.startsWith(path.resolve(MEDIA_DIR))) return next(httpError(400, 'Path media tidak valid.'));
   if (!fs.existsSync(abs)) return next(httpError(404, 'Media tidak ditemukan.'));
@@ -141,6 +169,8 @@ app.use('/api/messages', requireAuth, messagesRouter);
 app.use('/api/campaigns', requireAuth, campaignsRouter);
 app.use('/api/templates', requireAuth, templatesRouter);
 app.use('/api/contacts', requireAuth, contactsRouter);
+app.use('/api/pelanggan', pelangganRouter);
+app.use('/api/pengeluaran', pengeluaranRouter);
 app.use('/api/autoreplies', requireAuth, autorepliesRouter);
 app.use('/api/billing', billingRouter);
 app.use('/api/admin', requireAuth, requireAdmin, adminRouter);

@@ -1,5 +1,5 @@
 import { processDue } from './messaging.js';
-import { sendRecap } from './recap.js';
+import { sendRecap, sendMonthlyFollowUp } from './recap.js';
 
 let messageTimer = null;
 let recapTimer = null;
@@ -30,20 +30,45 @@ function wibNow(date = new Date()) {
 /**
  * Jalankan rekap otomatis:
  *  - harian : tiap hari setelah 03:00 WIB.
- *  - bulanan: tiap tanggal 16 ke atas (sekali per siklus 16–15).
+ *  - bulanan: tanggal terakhir tiap bulan setelah 20:00 WIB. Bila server mati
+ *    pada malam itu, rekap bulan sebelumnya dikirim sebagai catch-up pada
+ *    tanggal 1–3 bulan berikutnya.
  *
  * Idempoten lewat tabel recap_log, jadi restart layanan tidak mengirim ulang.
- * Pemeriksaan memakai "sudah lewat jam 03:00" (bukan "jam == 03") agar rekap
- * tetap terkirim bila server sempat mati/restart pada jam tersebut.
+ * Pemeriksaan memakai "sudah lewat jam 03:00/20:00" (bukan "jam == ...") agar
+ * rekap tetap terkirim bila server sempat mati/restart pada jam tersebut.
  */
 async function runRecapTick() {
   if (running) return;
   running = true;
   try {
     const now = wibNow();
+    const lastDay = new Date(Date.UTC(now.year, now.month, 0)).getUTCDate();
 
-    if (now.day >= 16) {
-      await sendRecap('monthly').catch((e) => console.error('[tristan] Rekap bulanan:', e.message));
+    if (now.day === lastDay && now.hour >= 20) {
+      await sendRecap('monthly').catch((e) =>
+        console.error('[tristan] Rekap bulanan:', e.message),
+      );
+      // Kirim rekap susulan hanya bila ada pembayaran baru setelah rekap
+      // bulanan terkirim (aman dipanggil tiap menit; tanpa data = diam).
+      await sendMonthlyFollowUp()
+        .then((r) => {
+          if (r && r.sent) {
+            console.log(`[tristan] Rekap susulan terkirim (${r.transactions.length} pembayaran).`);
+          }
+        })
+        .catch((e) => console.error('[tristan] Rekap susulan:', e.message));
+    } else if (now.day <= 3) {
+      // Catch-up: hari terakhir bulan sebelumnya (siang UTC agar tetap di
+      // tanggal itu saat dikonversi ke WIB).
+      const prevMonthEnd = new Date(Date.UTC(now.year, now.month - 1, 0, 12, 0, 0));
+      await sendRecap('monthly', { date: prevMonthEnd }).catch((e) =>
+        console.error('[tristan] Rekap bulanan:', e.message),
+      );
+      // Menangkap pembayaran yang baru diproses gateway setelah tengah malam.
+      await sendMonthlyFollowUp(prevMonthEnd).catch((e) =>
+        console.error('[tristan] Rekap susulan:', e.message),
+      );
     }
 
     if (now.hour >= 3) {
