@@ -22,7 +22,7 @@ const DEFAULT_KEY_FILE = '/root/.tristan-secrets/wagateway/internal-send-key';
 // TRISTAN_INTERNAL_LEGACY_KEY=deny setelah semua pemanggil dimigrasi).
 const DEFAULT_KEYS_FILE = '/root/.tristan-secrets/wagateway/internal-send-keys.json';
 const DEFAULT_USERS_FILE = '/root/.tristan-secrets/wagateway/internal-business-users.json';
-const BUSINESS_CODES = ['HOSTING', 'TRISATEL', 'HYDRO', 'SMM', 'PPOB'];
+const BUSINESS_CODES = ['HOSTING', 'TRISATEL', 'HYDRO', 'SMM', 'PPOB', 'AI'];
 
 function readFile(path) {
   try {
