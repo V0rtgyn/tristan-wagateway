@@ -324,13 +324,12 @@ db.prepare("UPDATE messages SET status = 'scheduled' WHERE status = 'sending'").
 const demoSeeded = db.prepare('SELECT COUNT(*) AS count FROM users').get().count > 0;
 
 // Data demo hanya untuk pengembangan lokal: harus diaktifkan eksplisit dan
-// tidak pernah dibuat di produksi.
+// tidak pernah dibuat di produksi. Sejak Fase 3.3 server menolak start.
+if (process.env.SEED_DEMO === 'true' && process.env.NODE_ENV === 'production') {
+  throw new Error('[tristan] SEED_DEMO=true ditolak saat NODE_ENV=production; matikan SEED_DEMO.');
+}
 if (!demoSeeded && process.env.SEED_DEMO === 'true') {
-  if (process.env.NODE_ENV === 'production') {
-    console.warn('[tristan] SEED_DEMO diabaikan karena NODE_ENV=production.');
-  } else {
-    seedDemo();
-  }
+  seedDemo();
 }
 
 // Akun demo bawaan tidak dihitung sebagai pelanggan pada laporan keuangan.

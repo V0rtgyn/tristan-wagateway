@@ -24,6 +24,12 @@ import { connect, getState, logout } from './devices.js';
 import { processMessage, scheduleMessages } from './messaging.js';
 import { normalizeJid, normalizePhone, nowIso } from './utils.js';
 import {
+  WS_MAX_PAYLOAD,
+  parseAllowedDevices,
+  isDeviceAllowed,
+  createConnectionRateLimiter,
+} from './rlradius-ws-guard.js';
+import {
   loadRlPublicKey,
   verifyRlPayload,
   ReplayGuard,
@@ -332,12 +338,15 @@ function watchDevice(ws, deviceId, timeoutMs = 60000) {
 }
 
 export function attachRlRadiusWebSocket(server) {
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: WS_MAX_PAYLOAD });
   const wsToken = String(process.env.RLRADIUS_WS_TOKEN || '').trim();
   const allowIps = String(process.env.RLRADIUS_WS_ALLOW_IPS || '')
     .split(',')
     .map((v) => v.trim())
     .filter(Boolean);
+  // Otorisasi per perangkat opsional (Fase 3.3): bila diisi, hanya device id
+  // pada daftar ini yang boleh diakses lewat /ws. Kosong = perilaku lama.
+  const allowedDevices = parseAllowedDevices(process.env.RLRADIUS_WS_DEVICE_IDS);
 
   if (wsToken.length < 16 && allowIps.length === 0) {
     console.warn('[rlradius] RLRADIUS_WS_TOKEN/RLRADIUS_WS_ALLOW_IPS kosong — semua koneksi /ws akan ditolak.');
@@ -365,7 +374,19 @@ export function attachRlRadiusWebSocket(server) {
     }
     ws.on('error', (error) => console.warn('[rlradius] WebSocket error:', error.message));
 
+    // Batas laju per koneksi: koneksi yang membanjiri pesan diputus.
+    const wsLimiter = createConnectionRateLimiter();
+    let closedForFlood = false;
+
     ws.on('message', async (raw) => {
+      if (!wsLimiter.allow()) {
+        if (!closedForFlood) {
+          closedForFlood = true;
+          console.warn('[rlradius] WebSocket ditutup: laju pesan melebihi batas.');
+          ws.close(1008, 'rate_limited');
+        }
+        return;
+      }
       let payload;
       try {
         payload = JSON.parse(String(raw));
@@ -378,7 +399,8 @@ export function attachRlRadiusWebSocket(server) {
       if (!action || typeof sender === 'undefined') return;
 
       const device = resolveRlDevice(sender);
-      if (!device) {
+      if (!device || !isDeviceAllowed(device.id, allowedDevices)) {
+        if (device) console.warn(`[rlradius] Perangkat ${device.id} di luar cakupan /ws.`);
         wsSend(ws, { error: true, result: 'DISCONNECT', jid: null });
         return;
       }

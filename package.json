@@ -10,7 +10,7 @@
     "dev:web": "vite",
     "build": "vite build",
     "start": "node server/index.js",
-    "test": "node --test test/pacing.test.mjs test/pipeline.test.mjs test/placeholders.test.mjs test/ssrf.test.mjs test/auth.test.mjs test/twofa.test.mjs test/billing.test.mjs test/signature.test.mjs test/internal-signature.test.mjs test/rlradius.test.mjs",
+    "test": "node --test test/pacing.test.mjs test/pipeline.test.mjs test/placeholders.test.mjs test/ssrf.test.mjs test/auth.test.mjs test/twofa.test.mjs test/billing.test.mjs test/signature.test.mjs test/internal-signature.test.mjs test/rlradius.test.mjs test/rlradius-ws-guard.test.mjs",
     "seed": "node server/seed.js",
     "provision:rlradius": "node --env-file=.env scripts/provision-rlradius.mjs"
   },
