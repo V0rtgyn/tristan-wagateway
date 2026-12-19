@@ -16,12 +16,12 @@ import fs from 'node:fs';
 import { db } from './db.js';
 import { httpError } from './utils.js';
 
-const DEFAULT_KEY_FILE = '/root/.tristan-secrets/wagateway/internal-send-key';
+const DEFAULT_KEY_FILE = '/etc/tristan-secrets/wagateway/internal-send-key';
 // Kunci per lini bisnis (Batch K4): {"HOSTING":"<hex>","PPOB":"<hex>",...}.
 // Kunci tunggal lama tetap didukung selama transisi (dapat dimatikan dengan
 // TRISTAN_INTERNAL_LEGACY_KEY=deny setelah semua pemanggil dimigrasi).
-const DEFAULT_KEYS_FILE = '/root/.tristan-secrets/wagateway/internal-send-keys.json';
-const DEFAULT_USERS_FILE = '/root/.tristan-secrets/wagateway/internal-business-users.json';
+const DEFAULT_KEYS_FILE = '/etc/tristan-secrets/wagateway/internal-send-keys.json';
+const DEFAULT_USERS_FILE = '/etc/tristan-secrets/wagateway/internal-business-users.json';
 const BUSINESS_CODES = ['HOSTING', 'TRISATEL', 'HYDRO', 'SMM', 'PPOB', 'AI'];
 
 function readFile(path) {

@@ -9,7 +9,7 @@
  *   MONITOR_INVALID_MAX_PCT=0.5    (tanda tangan v1 tidak valid)
  *   MONITOR_MIN_SAMPLE=50          (sampel minimum sebelum menilai)
  * Pelanggaran dicatat sebagai baris `[ALERT]` di journal + status file
- * `/root/wagateway/data/signature-monitor.json`. Dengan `--strict` keluar 1
+ * `/opt/wagateway/data/signature-monitor.json`. Dengan `--strict` keluar 1
  * bila ada pelanggaran (untuk CI/pemeriksaan manual).
  */
 import fs from 'node:fs';
@@ -24,7 +24,7 @@ const legacyMax = Number(process.env.MONITOR_LEGACY_MAX_PCT ?? 1);
 const invalidMax = Number(process.env.MONITOR_INVALID_MAX_PCT ?? 0.5);
 const minSample = Number(process.env.MONITOR_MIN_SAMPLE ?? 50);
 const statusFile = process.env.MONITOR_STATUS_FILE
-  || path.join(process.env.DATA_DIR || '/root/wagateway/data', 'signature-monitor.json');
+  || path.join(process.env.DATA_DIR || '/opt/wagateway/data', 'signature-monitor.json');
 
 const rows = db.prepare(`
   SELECT signature_mode AS mode, status_class AS status, SUM(count) AS count

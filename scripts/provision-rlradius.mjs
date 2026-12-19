@@ -30,7 +30,7 @@ const DATA_DIR = path.resolve(process.env.DATA_DIR);
 // Kredensial hasil provisioning TIDAK ditulis ke dalam folder aplikasi (B-11).
 // Default ke direktori rahasia di luar repo; dapat dialihkan lewat env.
 const SECRETS_DIR = path.resolve(
-  process.env.TRISTAN_SECRETS_DIR || '/root/.tristan-secrets/wagateway',
+  process.env.TRISTAN_SECRETS_DIR || '/etc/tristan-secrets/wagateway',
 );
 const ENV_DIR = path.join(SECRETS_DIR, 'integration-env');
 const CREDENTIALS = path.join(SECRETS_DIR, 'rlradius-credentials.txt');

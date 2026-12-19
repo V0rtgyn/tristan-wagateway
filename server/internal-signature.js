@@ -5,7 +5,7 @@
  *   { "hosting": "<hex>", "ppob": "<hex>", "smm": "<hex>", "pay": "<hex>" }
  *
  * Sumber: env `TRISTAN_INTERNAL_KEYS` (JSON inline) atau berkas
- * `TRISTAN_INTERNAL_KEYS_FILE` (default `/root/.tristan-secrets/wagateway/internal-hmac-keys.json`).
+ * `TRISTAN_INTERNAL_KEYS_FILE` (default `/etc/tristan-secrets/wagateway/internal-hmac-keys.json`).
  * Berkas dibaca ulang saat mtime berubah, sehingga rotasi kunci tidak butuh restart.
  *
  * Masa transisi: permintaan tanpa `X-Tristan-Signature` tetap diterima (mode
@@ -16,7 +16,7 @@ import { db } from './db.js';
 import { httpError } from './utils.js';
 import { verifyTristanSignatureV1 } from './tristanpay.js';
 
-const DEFAULT_KEYS_FILE = '/root/.tristan-secrets/wagateway/internal-hmac-keys.json';
+const DEFAULT_KEYS_FILE = '/etc/tristan-secrets/wagateway/internal-hmac-keys.json';
 const KEY_RE = /^[a-f0-9]{64}$/i;
 let cache = { at: null, keys: {} };
 let lastWarning = '';
