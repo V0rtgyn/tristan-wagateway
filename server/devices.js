@@ -189,7 +189,9 @@ async function handleConnectionUpdate(deviceId, session, update) {
     updateDeviceStatus(deviceId, 'connected', { phone, connected_at: connectedAt });
     const fresh = getDevice(deviceId);
     if (fresh) {
-      console.log(`[tristan] Perangkat "${fresh.name}" terhubung (${phone || 'tanpa nomor'}).`);
+      // Redaksi nomor (K3-16): cukup 4 digit terakhir agar log tidak memuat PII penuh.
+      const maskedPhone = phone ? String(phone).replace(/^(\d{2})\d+(\d{4})$/, '$1***$2') : '';
+      console.log(`[tristan] Perangkat "${fresh.name}" terhubung (${maskedPhone || 'tanpa nomor'}).`);
       fireWebhook(fresh, 'device.connected', { phone: fresh.phone, connected_at: connectedAt }).catch(() => {});
     }
     return;

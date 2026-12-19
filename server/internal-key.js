@@ -17,6 +17,10 @@ import { db } from './db.js';
 import { httpError } from './utils.js';
 
 const DEFAULT_KEY_FILE = '/root/.tristan-secrets/wagateway/internal-send-key';
+// Kunci per lini bisnis (Batch K4): {"HOSTING":"<hex>","PPOB":"<hex>",...}.
+// Kunci tunggal lama tetap didukung selama transisi (dapat dimatikan dengan
+// TRISTAN_INTERNAL_LEGACY_KEY=deny setelah semua pemanggil dimigrasi).
+const DEFAULT_KEYS_FILE = '/root/.tristan-secrets/wagateway/internal-send-keys.json';
 const DEFAULT_USERS_FILE = '/root/.tristan-secrets/wagateway/internal-business-users.json';
 const BUSINESS_CODES = ['HOSTING', 'TRISATEL', 'HYDRO', 'SMM', 'PPOB'];
 
@@ -32,6 +36,33 @@ function loadKey() {
   const inline = String(process.env.TRISTAN_INTERNAL_SEND_KEY || '').trim();
   if (inline) return inline;
   return readFile(process.env.TRISTAN_INTERNAL_SEND_KEY_FILE || DEFAULT_KEY_FILE);
+}
+
+function loadBusinessKeys() {
+  const inline = String(process.env.TRISTAN_INTERNAL_SEND_KEYS || '').trim();
+  const text = inline || readFile(process.env.TRISTAN_INTERNAL_SEND_KEYS_FILE || DEFAULT_KEYS_FILE);
+  if (!text) return {};
+  try {
+    const parsed = JSON.parse(text);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out = {};
+    for (const [code, secret] of Object.entries(parsed)) {
+      const k = String(code || '').trim().toUpperCase();
+      const v = String(secret || '').trim();
+      if (BUSINESS_CODES.includes(k) && v) out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function matchBusinessKey(key) {
+  const keys = loadBusinessKeys();
+  for (const code of BUSINESS_CODES) {
+    if (keys[code] && timingSafeEqual(key, keys[code])) return code;
+  }
+  return null;
 }
 
 function loadBusinessUsers() {
@@ -62,11 +93,25 @@ export function internalKeyAuth(req, res, next) {
   const key = String(req.get('x-tristan-internal-key') || '').trim();
   if (!key) return next();
 
-  const expected = loadKey();
-  if (!expected) throw httpError(503, 'Endpoint internal belum dikonfigurasi (TRISTAN_INTERNAL_SEND_KEY kosong).');
-  if (!timingSafeEqual(key, expected)) throw httpError(401, 'X-Tristan-Internal-Key tidak valid.');
+  const bodyCode = String(req.body?.business_code || '').trim().toUpperCase();
+  const matchedCode = matchBusinessKey(key);
+  let businessCode = matchedCode;
 
-  const businessCode = String(req.body?.business_code || '').trim().toUpperCase();
+  if (matchedCode) {
+    // Kunci per lini: tidak boleh dipakai untuk business_code lain.
+    if (bodyCode && bodyCode !== matchedCode) {
+      throw httpError(403, 'Kunci internal tidak berhak untuk business_code ini.');
+    }
+    businessCode = matchedCode;
+  } else {
+    const legacyAllowed = String(process.env.TRISTAN_INTERNAL_LEGACY_KEY || 'allow').toLowerCase() !== 'deny';
+    const expected = loadKey();
+    if (!legacyAllowed || !expected || !timingSafeEqual(key, expected)) {
+      throw httpError(401, 'X-Tristan-Internal-Key tidak valid.');
+    }
+    businessCode = bodyCode;
+  }
+
   if (!BUSINESS_CODES.includes(businessCode)) {
     throw httpError(400, `business_code wajib diisi (${BUSINESS_CODES.join(', ')}).`);
   }
@@ -76,6 +121,7 @@ export function internalKeyAuth(req, res, next) {
     throw httpError(503, `Pemilik perangkat untuk business_code ${businessCode} belum dipetakan.`);
   }
   req.internalSender = { businessCode, userId };
+  if (matchedCode) req.internalSender.perBusinessKey = true;
   return next();
 }
 

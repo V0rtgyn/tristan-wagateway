@@ -96,11 +96,17 @@ export function signatureKeyId(req) {
 
 /**
  * Middleware: bila `X-Tristan-Signature` ada, wajib valid (tidak fallback diam-diam).
- * Bila tidak ada, lanjut sebagai legacy dan tandai mode untuk log.
+ * Untuk jalur kunci internal (`req.internalSender`) tanda tangan **wajib**; hanya
+ * jalur legacy token perangkat yang boleh tanpa tanda tangan (Batch K4, K3-03).
  */
 export function requireInternalSignature(req, res, next) {
   const header = String(req.get('x-tristan-signature') || '').trim();
   if (!header) {
+    if (req.internalSender) {
+      req.signatureMode = 'missing';
+      req.signatureInvalid = true;
+      throw httpError(401, 'X-Tristan-Signature wajib untuk jalur kunci internal.');
+    }
     req.signatureMode = 'legacy';
     return next();
   }
