@@ -264,7 +264,9 @@ rlRadiusRouter.post('/', async (req, res) => {
       });
     }
 
-    console.log(`[rlradius] Pesan terkirim -> ${device.name} -> ${row.to_jid}`);
+    // Redaksi JID (N-04): hanya 4 digit terakhir nomor yang dicatat.
+    const maskedJid = String(row.to_jid || '').replace(/^(\d{2})\d+(\d{4})@/, '$1***$2@');
+    console.log(`[rlradius] Pesan terkirim -> ${device.name} -> ${maskedJid}`);
     rlLog({ outcome: 'sent', device_id: device.id, message_id: row.id, status: row.status });
     return res.json({
       status: true,

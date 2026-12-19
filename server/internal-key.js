@@ -104,7 +104,9 @@ export function internalKeyAuth(req, res, next) {
     }
     businessCode = matchedCode;
   } else {
-    const legacyAllowed = String(process.env.TRISTAN_INTERNAL_LEGACY_KEY || 'allow').toLowerCase() !== 'deny';
+    // Aman-by-default (N-03): kunci bersama lama hanya aktif bila eksplisit
+    // diizinkan; tanpa env dianggap ditolak.
+    const legacyAllowed = String(process.env.TRISTAN_INTERNAL_LEGACY_KEY || 'deny').toLowerCase() === 'allow';
     const expected = loadKey();
     if (!legacyAllowed || !expected || !timingSafeEqual(key, expected)) {
       throw httpError(401, 'X-Tristan-Internal-Key tidak valid.');
