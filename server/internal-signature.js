@@ -70,7 +70,9 @@ export function loadInternalKeys() {
   const file = String(process.env.TRISTAN_INTERNAL_KEYS_FILE || DEFAULT_KEYS_FILE);
   try {
     const stat = fs.statSync(file);
-    if (stat.mode & 0o077) warn(`izin berkas kunci terlalu terbuka: ${file} (mode ${(stat.mode & 0o777).toString(8)})`);
+    // Mode 0640 root:wagateway adalah konfigurasi normal (grup perlu membaca);
+    // hanya peringatkan bila world-accessible atau group-writable.
+    if ((stat.mode & 0o007) || (stat.mode & 0o020)) warn(`izin berkas kunci terlalu terbuka: ${file} (mode ${(stat.mode & 0o777).toString(8)})`);
     if (cache.at === stat.mtimeMs) return cache.keys;
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
     cache = { at: stat.mtimeMs, keys: sanitizeKeys(parsed) };
