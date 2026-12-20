@@ -124,6 +124,17 @@ export function requireInternalSignature(req, res, next) {
     req.signatureInvalid = true;
     throw httpError(401, 'Tanda tangan internal tidak valid.');
   }
+  // Ikat kid ke lini bisnis pemilik kunci internal (K31): HMAC satu layanan tidak
+  // boleh dipakai menandatangani permintaan atas nama layanan lain.
+  const senderBusiness = String(req.internalSender?.businessCode || '').toUpperCase();
+  if (senderBusiness) {
+    const base = senderBusiness.toLowerCase();
+    if (!(kid === base || kid.startsWith(`${base}-`))) {
+      req.signatureMode = 'v1';
+      req.signatureInvalid = true;
+      throw httpError(401, 'Tanda tangan internal tidak valid.');
+    }
+  }
   const ok = verifyTristanSignatureV1(req.rawBody ?? '', header, entry.secret);
   // Kunci dapat dibatasi ke pemilik perangkat tertentu (TH-08): kid tidak boleh
   // dipakai bersama token perangkat layanan lain.
