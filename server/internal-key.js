@@ -46,10 +46,15 @@ function loadBusinessKeys() {
     const parsed = JSON.parse(text);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
     const out = {};
-    for (const [code, secret] of Object.entries(parsed)) {
+    for (const [code, value] of Object.entries(parsed)) {
       const k = String(code || '').trim().toUpperCase();
-      const v = String(secret || '').trim();
-      if (BUSINESS_CODES.includes(k) && v) out[k] = v;
+      if (!BUSINESS_CODES.includes(k)) continue;
+      // Nilai boleh string (lama) atau array: [kunciBaru, kunciLama?] agar rotasi
+      // 90 hari bisa berjalan tanpa downtime (K30). Entri pertama = kunci aktif.
+      const list = (Array.isArray(value) ? value : [value])
+        .map((v) => String(v || '').trim())
+        .filter(Boolean);
+      if (list.length) out[k] = list;
     }
     return out;
   } catch {
@@ -60,7 +65,9 @@ function loadBusinessKeys() {
 function matchBusinessKey(key) {
   const keys = loadBusinessKeys();
   for (const code of BUSINESS_CODES) {
-    if (keys[code] && timingSafeEqual(key, keys[code])) return code;
+    for (const candidate of keys[code] || []) {
+      if (timingSafeEqual(key, candidate)) return code;
+    }
   }
   return null;
 }
