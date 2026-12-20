@@ -20,6 +20,7 @@
 import express from 'express';
 import { deviceTokenAuth } from '../auth.js';
 import { idempotencyGuard } from '../idempotency.js';
+import { internalDeliveryGuard } from '../internal-delivery.js';
 import { logSignature, requireInternalSignature } from '../internal-signature.js';
 import { internalKeyAuth, resolveInternalDevice } from '../internal-key.js';
 import { processDue, scheduleMessages } from '../messaging.js';
@@ -42,6 +43,7 @@ router.post(
   internalKeyAuth,
   logSignature,
   requireInternalSignature,
+  internalDeliveryGuard,
   idempotencyGuard,
   (req, res) => {
     const sender = req.internalSender;
