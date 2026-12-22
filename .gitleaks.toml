@@ -1,0 +1,12 @@
+# Fase 4 (K44b): allowlist gitleaks untuk contoh dokumentasi.
+# Nilai di path berikut adalah placeholder/dummy, bukan kredensial produksi.
+# Jangan tambahkan path kode produksi ke daftar ini.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Contoh dokumentasi Wagateway (dummy, bukan kredensial produksi)"
+paths = [
+  '''^README\.md$''',
+  '''^client/src/pages/Landing\.jsx$''',
+]
