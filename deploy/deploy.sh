@@ -27,7 +27,7 @@ hasil ekstrak paket rilis.
 
 Opsi lingkungan:
   DRY_RUN=1       cetak langkah tanpa membuat perubahan di CT
-  SKIP_BACKUP=1   lewati backup pra-deploy (tristan-backup --only wagateway)
+  SKIP_BACKUP=1   lewati backup pra-deploy (tristan-backup --only=wagateway)
   CT, APP_DIR, SERVICE, HEALTH_URL, PVE, SSH_KEY   override default
 EOF
   exit "${1:-0}"
@@ -52,7 +52,7 @@ APP_DIR="${APP_DIR:-/opt/wagateway}"
 SERVICE="${SERVICE:-wagateway}"
 RUN_USER="${RUN_USER:-wagateway}"
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:3210/api/health}"
-BACKUP_CMD="${BACKUP_CMD:-/usr/local/sbin/tristan-backup --only wagateway}"
+BACKUP_CMD="${BACKUP_CMD:-env NAS_DIR=/mnt/syno_backups/tristan-app/predeploy STAGE_ROOT=/var/lib/tristan-backup/staging-predeploy STATE_DIR=/var/lib/tristan-backup/predeploy LOG_FILE=/var/log/tristan-backup-predeploy.log /usr/local/sbin/tristan-backup --only=wagateway}"
 TGZ="${TGZ:-/tmp/opencode/wagateway-deploy.tgz}"
 REMOTE_TGZ="/tmp/$(basename "$TGZ")"
 SSH_OPTS=(-i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15)
