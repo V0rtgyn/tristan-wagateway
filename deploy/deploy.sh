@@ -52,7 +52,7 @@ APP_DIR="${APP_DIR:-/opt/wagateway}"
 SERVICE="${SERVICE:-wagateway}"
 RUN_USER="${RUN_USER:-wagateway}"
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:3210/api/health}"
-BACKUP_CMD="${BACKUP_CMD:-env NAS_DIR=/mnt/syno_backups/tristan-app/predeploy STAGE_ROOT=/var/lib/tristan-backup/staging-predeploy STATE_DIR=/var/lib/tristan-backup/predeploy LOG_FILE=/var/log/tristan-backup-predeploy.log /usr/local/sbin/tristan-backup --only=wagateway}"
+BACKUP_CMD="${BACKUP_CMD:-env NAS_DIR=/mnt/syno_backups/tristan-app/predeploy/wagateway STAGE_ROOT=/var/lib/tristan-backup/staging-predeploy STATE_DIR=/var/lib/tristan-backup/predeploy LOG_FILE=/var/log/tristan-backup-predeploy.log /usr/local/sbin/tristan-backup --only=wagateway}"
 TGZ="${TGZ:-/tmp/opencode/wagateway-deploy.tgz}"
 REMOTE_TGZ="/tmp/$(basename "$TGZ")"
 SSH_OPTS=(-i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15)
