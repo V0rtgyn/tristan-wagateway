@@ -66,6 +66,7 @@ step "pra-cek sumber: $SRC"
 SRC=$(cd "$SRC" && pwd)
 [ -f "$SRC/package-lock.json" ] || die "package-lock.json tidak ada di $SRC (deploy wajib npm ci dengan lockfile)"
 [ -f "$SRC/package.json" ] || die "package.json tidak ada di $SRC"
+[ -f "$SRC/.npmrc" ] || die ".npmrc tidak ada di $SRC (wajib berisi legacy-peer-deps=true agar npm ci tidak ERESOLVE: peerOptional Baileys 7.2.4 vs better-sqlite3 13.x)"
 [ -d "$SRC/server" ] || die "server/ tidak ada di $SRC"
 [ -d "$SRC/client" ] || die "client/ tidak ada di $SRC (vite root: client)"
 [ -d "$SRC/scripts" ] || die "scripts/ tidak ada di $SRC"
@@ -75,7 +76,7 @@ for bin in tar ssh scp; do
 done
 [ -r "$SSH_KEY" ] || die "kunci SSH tidak dapat dibaca: $SSH_KEY"
 
-INCLUDE=(package.json package-lock.json server client scripts deploy)
+INCLUDE=(package.json package-lock.json .npmrc server client scripts deploy)
 VITE_CFG=""
 for f in vite.config.js vite.config.mjs vite.config.cjs vite.config.ts; do
   if [ -f "$SRC/$f" ]; then
