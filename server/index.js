@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
@@ -33,6 +34,7 @@ const PORT = Number(process.env.PORT) || 3210;
 const HOST = process.env.HOST || '127.0.0.1';
 const DIST_DIR = path.resolve(process.env.DIST_DIR || './dist');
 const MEDIA_DIR = path.resolve(process.env.MEDIA_DIR || './media/inbox');
+const LEGAL_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'legal');
 
 const CSP = [
   "default-src 'self'",
@@ -186,6 +188,39 @@ app.use('/api/pengeluaran', pengeluaranRouter);
 app.use('/api/autoreplies', requireAuth, autorepliesRouter);
 app.use('/api/billing', billingRouter);
 app.use('/api/admin', requireAuth, requireAdmin, adminRouter);
+
+// Dokumen hukum publik (tanpa autentikasi): /kebijakan-privasi, /ketentuan-layanan,
+// alias .html, dan alias /legal/*. Didaftarkan sebelum SPA fallback agar tidak
+// tertutup halaman landing.
+const LEGAL_PAGES = [
+  ['/kebijakan-privasi', 'kebijakan-privasi.html'],
+  ['/ketentuan-layanan', 'ketentuan-layanan.html'],
+];
+// Dokumen legal memuat skrip tema/daftar isi inline; longgar khusus rute ini.
+const LEGAL_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: https:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+for (const [route, file] of LEGAL_PAGES) {
+  for (const prefix of ['', '/legal', '/legal/wagateway']) {
+    for (const suffix of ['', '.html']) {
+      app.get(prefix + route + suffix, (req, res, next) => {
+        res.setHeader('Content-Security-Policy', LEGAL_CSP);
+        res.setHeader('Cache-Control', 'no-cache');
+        res.sendFile(path.join(LEGAL_DIR, file), (error) => {
+          if (error) next(error);
+        });
+      });
+    }
+  }
+}
 
 if (fs.existsSync(DIST_DIR)) {
   app.use(express.static(DIST_DIR, { index: false, maxAge: process.env.NODE_ENV === 'production' ? '7d' : 0 }));

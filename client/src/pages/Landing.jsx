@@ -968,17 +968,17 @@ export default function Landing() {
                 links: [
                   ['Masuk', '/login'],
                   ['Daftar', '/register'],
-                  ['Kebijakan privasi', '/login'],
-                  ['Syarat layanan', '/login'],
+                  ['Kebijakan privasi', '/kebijakan-privasi', true],
+                  ['Syarat layanan', '/ketentuan-layanan', true],
                 ],
               },
             ].map((column) => (
               <div key={column.title}>
                 <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-400">{column.title}</p>
                 <ul className="mt-3 space-y-2">
-                  {column.links.map(([label, href]) => (
+                  {column.links.map(([label, href, plain]) => (
                     <li key={label}>
-                      {href.startsWith('/') ? (
+                      {href.startsWith('/') && !plain ? (
                         <Link to={href} className="text-[12px] text-ink-500 transition hover:text-ink-900">
                           {label}
                         </Link>
