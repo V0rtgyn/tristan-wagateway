@@ -1,0 +1,16 @@
+.git
+.github
+node_modules
+data
+media
+sessions
+sessions*
+dist
+.env
+.env.*
+*.log
+*.db
+*.db-*
+test
+check-gw.mjs
+gw-tokens.mjs
