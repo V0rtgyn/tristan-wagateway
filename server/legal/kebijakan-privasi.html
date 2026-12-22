@@ -340,6 +340,12 @@ footer{border-top:1px solid var(--line);background:var(--bg-soft);padding:40px 0
       
   
   <p><strong>Tristan WhatsApp Gateway</strong> adalah layanan gateway pesan berbasis WhatsApp multi-perangkat untuk kalangan bisnis: menghubungkan nomor WhatsApp, mengirim pesan dan siaran, memasang balasan otomatis, serta menyediakan API untuk integrasi sistem pelanggan (merchant).</p>
+  <p>Peran pemrosesan data pada layanan ini bersifat berlapis:</p>
+  <ul>
+  <li>Terhadap <strong>data akun merchant</strong>, PT Tristan Digital Teknologi adalah <strong>Pengendali Data Pribadi</strong>.</li>
+  <li>Terhadap <strong>data pesan dan data penerima</strong> yang dikirim oleh merchant, <strong>merchant adalah Pengendali Data Pribadi</strong>, sedangkan PT Tristan Digital Teknologi bertindak sebagai <strong>Prosesor (Pemroses)</strong> yang hanya memproses sesuai instruksi merchant dan perjanjian layanan.</li>
+  <li>Merchant wajib memastikan pengiriman pesan memiliki dasar pemrosesan yang sah (misalnya persetujuan penerima, pesan layanan pelanggan, atau pesan transaksional yang relevan) sesuai UU No. 25 Tahun 2003 tentang Perubahan UU 36/1999 (telekomunikasi) dan UU 27/2022.</li>
+  </ul>
   <p>Dokumen ini berlaku atas seluruh penggunaan Layanan melalui wagateway.tristan.center, termasuk subhalaman, antarmuka API (bila ada), dan fitur-fitur yang disediakan dari waktu ke waktu. Layanan lain pada ekosistem tristan.center memiliki dokumen tersendiri.</p>
     </section>
 <section class="doc-sec" id="data">
@@ -370,6 +376,7 @@ footer{border-top:1px solid var(--line);background:var(--bg-soft);padding:40px 0
 <tbody><tr><td><b>Menyediakan fungsi gateway</b></td><td>menghubungkan nomor, mengirim dan menerima pesan, serta menyajikan riwayat pengiriman kepada merchant.</td><td>pelaksanaan kontrak</td></tr><tr><td><b>Penagihan dan administrasi layanan</b></td><td>menghitung pemakaian, menerbitkan tagihan, dan menagih paket.</td><td>pelaksanaan kontrak</td></tr><tr><td><b>Keamanan dan pencegahan penyalahgunaan</b></td><td>deteksi spam, penipuan, dan pelanggaran kebijakan konten untuk melindungi ekosistem dan reputasi nomor.</td><td>kepentingan yang sah / kewajiban hukum</td></tr><tr><td><b>Dukungan teknis</b></td><td>menangani laporan gangguan dan pertanyaan merchant.</td><td>pelaksanaan kontrak</td></tr></tbody>
 </table></div>
       <p>Bila kami hendak memproses Data Pribadi untuk tujuan baru yang tidak tercantum di atas, kami akan menginformasikan tujuan baru tersebut dan, bila dasar pemrosesannya adalah persetujuan, meminta persetujuan Anda terlebih dahulu.</p>
+      <div class="note"><b>Keputusan otomatis.</b> Kami dapat menggunakan pemrosesan otomatis untuk deteksi risiko/penipuan, pencegahan penyalahgunaan, dan keamanan sistem. Anda berhak meminta penjelasan atas pemrosesan tersebut; apabila terdapat keputusan yang berdampak hukum bagi Anda dan diambil secara otomatis, Anda dapat meminta peninjauan manusia melalui kontak privasi pada bagian 17.</div>
     </section>
 <section class="doc-sec" id="cookies">
       <h2 class="sec"><span class="num">08</span>Cookie, Penyimpanan Lokal, dan Teknologi Serupa</h2>
@@ -398,7 +405,7 @@ footer{border-top:1px solid var(--line);background:var(--bg-soft);padding:40px 0
       <h2 class="sec"><span class="num">10</span>Transfer Data ke Luar Wilayah Indonesia</h2>
       
       <p>Sebagian penyedia jasa kami (misalnya Cloudflare, Inc. dan platform WhatsApp/Meta) berkedudukan di luar Indonesia sehingga Data Pribadi tertentu dapat <strong>ditransfer dan diproses di luar wilayah Indonesia</strong>.</p>
-      <p>Sesuai Pasal 56 UU PDP, transfer ke luar negeri hanya dilakukan apabila: (a) negara tujuan memiliki tingkat pelindungan data yang setara atau lebih tinggi; (b) terdapat pelindungan data yang memadai dan mengikat; atau (c) diperoleh <strong>persetujuan</strong> dari Subjek Data Pribadi. Kami memastikan pengalihan tersebut dilindungi melalui perjanjian pemrosesan data dan mekanisme perlindungan yang berlaku pada masing-masing penyedia.</p>
+      <p>Sesuai Pasal 56 UU PDP, transfer ke luar negeri hanya dilakukan apabila: (a) negara tujuan memiliki tingkat pelindungan data yang setara atau lebih tinggi; (b) terdapat pelindungan data yang memadai dan mengikat; atau (c) diperoleh <strong>persetujuan</strong> dari Subjek Data Pribadi. Kami berupaya memastikan pengalihan tersebut tunduk pada mekanisme pelindungan yang berlaku pada masing-masing penyedia dan ketentuan hukum yang berlaku.</p>
     </section>
 <section class="doc-sec" id="retensi">
       <h2 class="sec"><span class="num">11</span>Penyimpanan dan Retensi Data</h2>
@@ -409,6 +416,7 @@ footer{border-top:1px solid var(--line);background:var(--bg-soft);padding:40px 0
 <thead><tr><th>Jenis data</th><th>Masa retensi</th></tr></thead>
 <tbody><tr><td>Riwayat pesan dan media pada gateway</td><td>maksimal 30 hari sejak diproses (dapat diatur lebih singkat oleh merchant), kecuali diperlukan untuk penyelesaian sengketa yang sedang berjalan</td></tr><tr><td>Sesi nomor WhatsApp</td><td>selama nomor terhubung; dihapus saat merchant memutuskan koneksi atau menonaktifkan nomor</td></tr><tr><td>Log pengiriman/API</td><td>maksimal 90 hari</td></tr><tr><td>Data akun dan penagihan</td><td>selama berlangganan + 5 tahun (pajak/audit)</td></tr></tbody>
 </table></div>
+      <p><strong>Bukti persetujuan dan penarikan persetujuan</strong> (versi dokumen, waktu, dan sumber) disimpan selama akun aktif ditambah <strong>5 tahun</strong> setelah penutupan akun/penarikan, atau lebih lama apabila diperlukan untuk pembuktian sengketa, lalu dihapus atau dianonimkan. Data bukti persetujuan tidak digunakan untuk pemasaran.</p>
       <p>Setelah masa retensi berakhir, Data Pribadi akan <strong>dihapus atau dimusnahkan</strong>, atau dianonimkan sehingga tidak lagi dapat diidentifikasi, kecuali penyimpanan lebih lanjut diwajibkan oleh hukum (misalnya untuk pembuktian sengketa atau kewajiban perpajakan).</p>
     </section>
 <section class="doc-sec" id="keamanan">
