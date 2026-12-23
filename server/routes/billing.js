@@ -352,11 +352,15 @@ router.post('/checkout', checkoutLimiter, requireAuth, async (req, res) => {
         amount,
         pay_method: method.id,
         ...(bankCode ? { bank_code: bankCode } : {}),
+        // Aditif: tandai transaksi milik Wagateway agar laporan omzet/pajak
+        // tidak jatuh ke UNKNOWN. Pay harus menerima kode WAGATEWAY lebih dulu
+        // (payments.business-guard.patch) agar tidak ditolak 400.
+        business_code: 'WAGATEWAY',
         customer,
         callback_url: `${baseUrl}/api/billing/webhook/tristanpay`,
         return_url: `${baseUrl}/app/billing?order=${encodeURIComponent(orderId)}`,
         description,
-        metadata: { user_id: req.user.id, plan: plan.id, months },
+        metadata: { user_id: req.user.id, plan: plan.id, months, business_code: 'WAGATEWAY', source: 'wagateway' },
       });
       providerUpdate = tristanpayFromQuery(providerResponse);
     } else {

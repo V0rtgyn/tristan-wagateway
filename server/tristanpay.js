@@ -64,8 +64,14 @@ async function request(path, { method = 'GET', body } = {}) {
   return payload;
 }
 
-export function createPayment(body) {
-  return request('/api/v1/payments', { method: 'POST', body });
+export const BUSINESS_CODE = 'WAGATEWAY';
+
+export function createPayment(body = {}) {
+  // Default defensif: seluruh jalur pembuatan payment Wagateway wajib
+  // mengirim business_code WAGATEWAY (aditif). Pemanggil boleh menimpa.
+  const payload = { business_code: BUSINESS_CODE, ...body };
+  if (!payload.business_code) payload.business_code = BUSINESS_CODE;
+  return request('/api/v1/payments', { method: 'POST', body: payload });
 }
 
 export function getPayment(orderId) {
