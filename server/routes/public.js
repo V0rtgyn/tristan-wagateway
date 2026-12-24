@@ -3,7 +3,7 @@ import { db } from '../db.js';
 import { deviceTokenAuth } from '../auth.js';
 import { getState } from '../devices.js';
 import { idempotencyGuard } from '../idempotency.js';
-import { logSignature, requireInternalSignature } from '../internal-signature.js';
+import { logSignature, requireSendSignature } from '../internal-signature.js';
 import { pacingStatus } from '../pacing.js';
 import { processDue, scheduleMessages } from '../messaging.js';
 import { resolveRecipients } from '../recipients.js';
@@ -18,7 +18,7 @@ import { assertSafeUrl } from '../ssrf.js';
 const router = express.Router();
 const MESSAGE_TYPES = ['text', 'image', 'video', 'audio', 'document'];
 
-router.post('/', deviceTokenAuth, logSignature, requireInternalSignature, idempotencyGuard, async (req, res) => {
+router.post('/', deviceTokenAuth, logSignature, requireSendSignature, idempotencyGuard, async (req, res) => {
   const countryCode =
     String(req.body?.countryCode || req.body?.country_code || '62').replace(/\D/g, '').slice(0, 4) ||
     '62';

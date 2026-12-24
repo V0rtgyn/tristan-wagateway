@@ -44,6 +44,15 @@ db.exec(`
     count INTEGER NOT NULL,
     PRIMARY KEY (day, signature_mode, status_class)
   );
+  CREATE TABLE IF NOT EXISTS wa_send_policy_stats (
+    day TEXT NOT NULL,
+    policy TEXT NOT NULL,
+    policy_source TEXT NOT NULL,
+    signature_mode TEXT NOT NULL,
+    status_class TEXT NOT NULL,
+    count INTEGER NOT NULL,
+    PRIMARY KEY (day, policy, policy_source, signature_mode, status_class)
+  );
   CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -74,6 +83,7 @@ db.exec(`
     webhook_secret TEXT,
     connected_at TEXT,
     last_seen TEXT,
+    signature_mode TEXT,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
   );
 
@@ -254,6 +264,13 @@ if (!userColumns.some((column) => column.name === 'is_demo')) {
 db.prepare("UPDATE users SET is_demo = 1 WHERE id = 'usr_demo_tristan'").run();
 if (!userColumns.some((column) => column.name === 'plan_expires_at')) {
   db.exec('ALTER TABLE users ADD COLUMN plan_expires_at TEXT');
+}
+
+// Saklar bertahap signature /send (B-29/W-01) per perangkat:
+// NULL = ikut kebijakan global, atau off | warn | enforce.
+const deviceColumns = db.prepare('PRAGMA table_info(devices)').all();
+if (!deviceColumns.some((column) => column.name === 'signature_mode')) {
+  db.exec('ALTER TABLE devices ADD COLUMN signature_mode TEXT');
 }
 
 // Migrasi kolom attempts di tabel messages untuk penundaan berulang saat

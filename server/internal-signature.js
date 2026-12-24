@@ -9,15 +9,25 @@
  * Berkas dibaca ulang saat mtime berubah, sehingga rotasi kunci tidak butuh restart.
  *
  * Masa transisi: permintaan tanpa `X-Tristan-Signature` tetap diterima (mode
- * legacy, diautentikasi token perangkat) dan dicatat sebagai `signature_mode=legacy`.
+ * legacy, diautentikasi token perangkat) selama kebijakan `/send` belum
+ * diaktifkan. Saklar bertahap (B-29/W-01):
+ *   off     — default, legacy diterima (perilaku lama);
+ *   warn    — legacy diterima tetapi dicatat di log + metrik;
+ *   enforce — tanpa HMAC v1 valid → 401.
+ * Kebijakan dapat ditimpa per perangkat (kolom `devices.signature_mode`
+ * atau env `TRISTAN_SEND_SIGNATURE_DEVICE_MODES`) dan per business_code
+ * (env `TRISTAN_SEND_SIGNATURE_BUSINESS_MODES`). Jalur kunci internal
+ * `X-Tristan-Internal-Key` tetap selalu mewajibkan HMAC dan tidak terpengaruh.
  */
 import fs from 'node:fs';
 import { db } from './db.js';
 import { httpError } from './utils.js';
+import { businessCodeForUserId } from './internal-key.js';
 import { verifyTristanSignatureV1 } from './tristanpay.js';
 
 const DEFAULT_KEYS_FILE = '/etc/tristan-secrets/wagateway/internal-hmac-keys.json';
 const KEY_RE = /^[a-f0-9]{64}$/i;
+const SEND_POLICY_MODES = ['off', 'warn', 'enforce'];
 let cache = { at: null, keys: {} };
 let lastWarning = '';
 
@@ -81,6 +91,74 @@ export function loadInternalKeys() {
     warn(`berkas kunci tidak dapat dibaca (${file}): ${err.message}`);
     return {};
   }
+}
+
+/** Normalisasi nilai mode; `null` = tidak diisi/tidak dikenal (inherit/default). */
+function parseSendMode(value) {
+  const mode = String(value ?? '').trim().toLowerCase();
+  if (!mode) return null;
+  if (mode === 'off' || mode === '0' || mode === 'false' || mode === 'no') return 'off';
+  if (mode === 'warn' || mode === 'warning') return 'warn';
+  if (mode === 'enforce' || mode === 'strict' || mode === 'required' || mode === '1' || mode === 'true' || mode === 'yes') return 'enforce';
+  return null;
+}
+
+function parseModeMap(raw, { uppercaseKeys = false } = {}) {
+  const text = String(raw || '').trim();
+  if (!text) return {};
+  try {
+    const parsed = JSON.parse(text);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      const mode = parseSendMode(value);
+      if (!mode) continue;
+      const id = uppercaseKeys ? String(key).trim().toUpperCase() : String(key).trim();
+      if (id) out[id] = mode;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** Kebijakan global: `TRISTAN_SEND_SIGNATURE_MODE`, lalu alias boolean lama. */
+export function globalSendSignaturePolicy() {
+  const rawMode = String(process.env.TRISTAN_SEND_SIGNATURE_MODE || '').trim();
+  const explicit = parseSendMode(rawMode);
+  if (explicit) return { mode: explicit, source: 'global' };
+  if (rawMode) warn(`TRISTAN_SEND_SIGNATURE_MODE "${rawMode.slice(0, 20)}" tidak dikenal; memakai fallback.`);
+  const legacy = parseSendMode(process.env.TRISTAN_REQUIRE_SEND_SIGNATURE);
+  if (legacy) return { mode: legacy, source: 'legacy_flag' };
+  return { mode: 'off', source: 'default' };
+}
+
+/**
+ * Kebijakan efektif untuk permintaan token perangkat.
+ * Urutan: perangkat (DB) → perangkat (env) → business_code (env) → global.
+ */
+export function sendSignaturePolicy(req = {}) {
+  const device = req.device;
+  if (device) {
+    const deviceMode = parseSendMode(device.signature_mode);
+    if (deviceMode) return { mode: deviceMode, source: 'device' };
+    const deviceId = String(device.id || '').trim();
+    if (deviceId) {
+      const deviceMap = parseModeMap(process.env.TRISTAN_SEND_SIGNATURE_DEVICE_MODES);
+      if (deviceMap[deviceId]) return { mode: deviceMap[deviceId], source: 'device_env' };
+    }
+  }
+  const businessMap = parseModeMap(process.env.TRISTAN_SEND_SIGNATURE_BUSINESS_MODES, { uppercaseKeys: true });
+  if (Object.keys(businessMap).length) {
+    const businessCode = String(
+      req.internalSender?.businessCode
+      || businessCodeForUserId(device?.user_id || req.user?.id),
+    ).trim().toUpperCase();
+    if (businessCode && businessMap[businessCode]) {
+      return { mode: businessMap[businessCode], source: 'business_env' };
+    }
+  }
+  return globalSendSignaturePolicy();
 }
 
 /** Ambil `kid` dari header terpisah atau parameter `kid=` di header signature. */
@@ -150,12 +228,36 @@ export function requireInternalSignature(req, res, next) {
   return next();
 }
 
+/**
+ * Middleware saklar bertahap untuk `/send` dan `/api/v1/send` (token perangkat).
+ * `off` mempertahankan legacy 200; `warn` tetap melayani legacy tetapi
+ * menandai log/metrik; `enforce` menolak tanpa HMAC v1 valid dengan 401.
+ * Bila header tanda tangan dikirim, verifikasi tetap memakai
+ * `requireInternalSignature` (header tidak valid selalu 401).
+ */
+export function requireSendSignature(req, res, next) {
+  const policy = sendSignaturePolicy(req);
+  req.signaturePolicy = policy.mode;
+  req.signaturePolicySource = policy.source;
+  const header = String(req.get('x-tristan-signature') || '').trim();
+  if (!header) {
+    req.signatureMode = 'legacy';
+    if (policy.mode === 'enforce') {
+      req.signatureEnforced = true;
+      throw httpError(401, 'X-Tristan-Signature wajib untuk endpoint /send (kebijakan strict).');
+    }
+    if (policy.mode === 'warn') req.signatureWarning = true;
+    return next();
+  }
+  return requireInternalSignature(req, res, next);
+}
+
 /** Cacah mode tanda tangan per hari (tanpa menyimpan isi pesan). */
 function recordStat(req, res) {
+  const mode = req.signatureInvalid ? 'v1-invalid' : (req.signatureMode || 'legacy');
+  const statusClass = `${Math.trunc(res.statusCode / 100)}xx`;
   try {
     const day = new Date().toISOString().slice(0, 10);
-    const mode = req.signatureInvalid ? 'v1-invalid' : (req.signatureMode || 'legacy');
-    const statusClass = `${Math.trunc(res.statusCode / 100)}xx`;
     db.prepare(`
       INSERT INTO wa_send_stats (day, signature_mode, status_class, count)
       VALUES (?, ?, ?, 1)
@@ -163,6 +265,19 @@ function recordStat(req, res) {
       .run(day, mode, statusClass);
   } catch {
     // metrik tidak boleh mengganggu permintaan
+  }
+  if (SEND_POLICY_MODES.includes(req.signaturePolicy)) {
+    try {
+      const day = new Date().toISOString().slice(0, 10);
+      const source = String(req.signaturePolicySource || 'default').slice(0, 40);
+      db.prepare(`
+        INSERT INTO wa_send_policy_stats (day, policy, policy_source, signature_mode, status_class, count)
+        VALUES (?, ?, ?, ?, ?, 1)
+        ON CONFLICT(day, policy, policy_source, signature_mode, status_class) DO UPDATE SET count = count + 1`)
+        .run(day, req.signaturePolicy, source, mode, statusClass);
+    } catch {
+      // metrik tidak boleh mengganggu permintaan
+    }
   }
 }
 
@@ -174,9 +289,13 @@ export function logSignature(req, res, next) {
       console.log(JSON.stringify({
         scope: 'wa.send',
         signature_mode: req.signatureInvalid ? 'v1-invalid' : (req.signatureMode || 'legacy'),
+        signature_policy: req.signaturePolicy || 'off',
+        signature_policy_source: req.signaturePolicySource || 'default',
         key_id: req.signatureKeyId || null,
         idempotency: req.idempotencyState || 'absent',
         status: res.statusCode,
+        ...(req.signatureEnforced ? { signature_enforced: true } : {}),
+        ...(req.signatureWarning ? { signature_warn: true } : {}),
       }));
     } catch {
       // logging tidak boleh mengganggu permintaan

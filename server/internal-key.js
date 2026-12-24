@@ -150,4 +150,18 @@ export function resolveInternalDevice(userId, requestedDeviceId) {
   return any;
 }
 
+/**
+ * Cari business_code pemilik akun berdasarkan pemetaan internal.
+ * Dipakai kebijakan tanda tangan /send per business_code (B-29/W-01).
+ */
+export function businessCodeForUserId(userId) {
+  const id = String(userId || '').trim();
+  if (!id) return '';
+  const mapping = loadBusinessUsers();
+  for (const code of BUSINESS_CODES) {
+    if (String(mapping[code]?.user_id || '').trim() === id) return code;
+  }
+  return '';
+}
+
 export { BUSINESS_CODES };

@@ -157,6 +157,11 @@ Tombol tema tersedia di navbar landing page, halaman masuk/daftar, header dashbo
 | `OWNER_EMAIL` | — | Email pemilik platform; dipromosikan saat start hanya jika belum ada admin. |
 | `COOKIE_SECURE` | `false` | Set `true` bila diakses lewat HTTPS. |
 | `CORS_ORIGIN` | semua | Daftar origin dipisah koma, opsional. |
+| `RLRADIUS_CORS_ORIGIN` | kosong | Allowlist origin panel RLRADIUS `/send-message` (dipisah koma). Kosong/`*` = tidak ada header CORS (fail-closed). |
+| `TRISTAN_SEND_SIGNATURE_MODE` | `off` | Saklar bertahap signature `/send`: `off` (legacy diterima), `warn` (diterima + dicatat), `enforce` (tanpa HMAC v1 → `401`). |
+| `TRISTAN_REQUIRE_SEND_SIGNATURE` | `false` | Alias boolean lama; `1` = `enforce`, `0` = `off` bila mode kosong. |
+| `TRISTAN_SEND_SIGNATURE_BUSINESS_MODES` | — | Override per `business_code` (JSON `{"PPOB":"warn"}`). |
+| `TRISTAN_SEND_SIGNATURE_DEVICE_MODES` | — | Override per device id (JSON `{"dev_xxx":"enforce"}`); kolom `devices.signature_mode` juga didukung. |
 | `TRUST_PROXY` | `false` | Set `true` jika berada di belakang reverse proxy di host yang sama (hanya proxy loopback yang dipercaya). |
 | `TURNSTILE_SITE_KEY` | — | Site key Cloudflare Turnstile (publik). |
 | `TURNSTILE_SECRET_KEY` | — | Secret key Cloudflare Turnstile (server saja). |
@@ -173,6 +178,20 @@ Tombol tema tersedia di navbar landing page, halaman masuk/daftar, header dashbo
 ## API Publik
 
 Autentikasi menggunakan token perangkat yang bisa disalin dari halaman **Perangkat**.
+
+### Verifikasi tanda tangan bertahap
+
+Jalur token perangkat (`/send`, `/api/v1/send`) mendukung HMAC v1 opsional dengan
+`X-Tristan-Signature: t=<unix>,v1=<hex>` dan `X-Tristan-Key-Id`. Default tetap
+kompatibel: tanpa header, request legacy diterima. Saklar
+`TRISTAN_SEND_SIGNATURE_MODE` dapat dinaikkan bertahap `off → warn → enforce`;
+`enforce` menolak request tanpa HMAC v1 valid dengan `401`. Rollout dapat
+dipersempit per perangkat (kolom `devices.signature_mode` atau
+`TRISTAN_SEND_SIGNATURE_DEVICE_MODES`) dan per `business_code`
+(`TRISTAN_SEND_SIGNATURE_BUSINESS_MODES`; pemetaan pemilik mengikuti
+`TRISTAN_INTERNAL_BUSINESS_USERS`), sehingga konsumen yang belum siap tidak
+terputus. Jalur `X-Tristan-Internal-Key` tidak terpengaruh dan tetap wajib
+HMAC v1. `Idempotency-Key` tetap didukung pada semua mode.
 
 ### Kirim pesan
 
@@ -410,8 +429,9 @@ dan perangkat dapat dipaksa lewat `RLRADIUS_DEVICE_ID`.
 
 **Formalisasi (Batch K):** tanda tangan yang sama ditolak bila diputar ulang selama masih
 valid (replay guard in-memory, TTL 5 menit + 60 dtk; klaim dilepas bila respons ≥ 400 atau
-koneksi terputus sebelum selesai), CORS dapat dibatasi lewat `RLRADIUS_CORS_ORIGIN`
-(bawaan `*`), dan setiap permintaan dicatat terstruktur
+koneksi terputus sebelum selesai), CORS dibatasi lewat allowlist eksplisit
+`RLRADIUS_CORS_ORIGIN` (dipisah koma; kosong atau `*` = tanpa header CORS, fail-closed),
+dan setiap permintaan dicatat terstruktur
 `{scope:"rlradius.send", signature_mode:"ed25519", outcome}`. `/ws` memakai
 `RLRADIUS_WS_TOKEN`; allowlist `RLRADIUS_WS_ALLOW_IPS` hanya memakai alamat tepercaya
 (socket, atau X-Forwarded-For paling kanan bila `RLRADIUS_TRUST_PROXY=1`). Kontrak lengkap:

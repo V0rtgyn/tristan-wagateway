@@ -27,6 +27,7 @@ import billingRouter from './routes/billing.js';
 import sendRouter, { deviceInfoHandler, deviceInboxHandler } from './routes/public.js';
 import internalRouter from './routes/internal.js';
 import { attachRlRadiusWebSocket, rlRadiusRouter } from './rlradius.js';
+import { rlRadiusPreflight } from './rlradius-cors.js';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3210;
@@ -60,14 +61,8 @@ const corsOrigins = process.env.CORS_ORIGIN
     ? []
     : true;
 // Preflight vendor RLRADIUS harus dijawab sebelum CORS global (yang membatasi origin
-// panel admin) agar RLRADIUS_CORS_ORIGIN berlaku juga untuk permintaan browser.
-app.options(['/send-message', '/send-message/'], (req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', String(process.env.RLRADIUS_CORS_ORIGIN || '*').trim() || '*');
-  res.setHeader('Vary', 'Origin');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Rl-Trace, X-Rl-Token');
-  res.sendStatus(204);
-});
+// panel admin). Allowlist eksplisit RLRADIUS_CORS_ORIGIN; tanpa wildcard (W-02).
+app.options(['/send-message', '/send-message/'], rlRadiusPreflight);
 app.use(
   cors({
     origin: corsOrigins,

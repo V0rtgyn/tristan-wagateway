@@ -33,6 +33,7 @@ const rlVerifyKey = loadRlPublicKey();
 
 import { clientIp } from './rlradius-clientip.js';
 import { resolveRlDevice } from './rlradius-device.js';
+import { rlRadiusCors } from './rlradius-cors.js';
 export { attachRlRadiusWebSocket } from './rlradius-ws.js';
 
 const SKEW_SECONDS = RL_SKEW_SECONDS;
@@ -40,8 +41,6 @@ const FAIL_LIMIT = 20;
 const BLOCK_MS = 60 * 60 * 1000;
 const authFailures = new Map();
 const replayGuard = new ReplayGuard();
-// Origin panel vendor (bawaan * mengikuti perilaku waonpremise; batasi bila panel diketahui).
-const CORS_ORIGIN = String(process.env.RLRADIUS_CORS_ORIGIN || '*').trim() || '*';
 
 
 
@@ -97,14 +96,9 @@ function rlLog(fields) {
 }
 
 
-function rlCors(req, res, next) {
-  res.setHeader('Access-Control-Allow-Origin', CORS_ORIGIN);
-  res.setHeader('Vary', 'Origin');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Rl-Trace, X-Rl-Token');
-  if (req.method === 'OPTIONS') return res.sendStatus(204);
-  next();
-}
+export const rlRadiusRouter = express.Router();
+
+rlRadiusRouter.use(rlRadiusCors);
 
 async function waitForResult(messageId, timeoutMs = 4000) {
   const started = Date.now();
@@ -116,10 +110,6 @@ async function waitForResult(messageId, timeoutMs = 4000) {
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
 }
-
-export const rlRadiusRouter = express.Router();
-
-rlRadiusRouter.use(rlCors);
 
 rlRadiusRouter.post('/', async (req, res) => {
   const ip = clientIp(req);
