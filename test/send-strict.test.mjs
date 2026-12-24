@@ -32,9 +32,9 @@ const { deviceTokenAuth } = await import('../server/auth.js');
 const {
   logSignature,
   requireSendSignature,
-  requireInternalSignature,
+  sendSignaturePolicy,
 } = await import('../server/internal-signature.js');
-const { internalKeyAuth } = await import('../server/internal-key.js');
+const { default: internalRouter } = await import('../server/routes/internal.js');
 
 const USER_ID = 'usr_b29';
 const DEVICE_ID = 'dev_b29';
@@ -68,9 +68,9 @@ const sendHandler = (req, res) => {
 };
 app.post('/send', deviceTokenAuth, logSignature, requireSendSignature, sendHandler);
 app.post('/api/v1/send', deviceTokenAuth, logSignature, requireSendSignature, sendHandler);
-app.post('/api/internal/send-message', internalKeyAuth, logSignature, requireInternalSignature, (req, res) => {
-  res.json({ status: true, business_code: req.internalSender.businessCode });
-});
+// Pakai router internal nyata agar rantai deviceTokenAuthOptional + internalKeyAuth
+// + kebijakan strict ikut teruji (WG-B29-01).
+app.use('/api/internal', internalRouter);
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   res.status(err.status || 500).json({ status: false, reason: err.message });
@@ -182,6 +182,57 @@ test('alias boolean lama TRISTAN_REQUIRE_SEND_SIGNATURE tetap didukung', async (
   assert.equal((await allowed.json()).policy, 'off');
 });
 
+test('WG-B29-02: alias dipakai saat MODE kosong; konflik MODE eksplisit diberi peringatan', async () => {
+  process.env.TRISTAN_SEND_SIGNATURE_MODE = '';
+  process.env.TRISTAN_REQUIRE_SEND_SIGNATURE = '1';
+  const blocked = await callSend(body('alias kosong'));
+  assert.equal(blocked.status, 401);
+
+  process.env.TRISTAN_SEND_SIGNATURE_MODE = 'off';
+  const warnings = [];
+  const original = console.warn;
+  console.warn = (...args) => warnings.push(args.join(' '));
+  let policy;
+  try {
+    policy = sendSignaturePolicy({});
+  } finally {
+    console.warn = original;
+  }
+  assert.equal(policy.mode, 'off', 'MODE eksplisit menang atas alias');
+  assert.equal(policy.source, 'global');
+  assert.ok(
+    warnings.some((line) => line.includes('bertentangan')),
+    'konflik alias vs MODE harus dicatat sebagai peringatan',
+  );
+});
+
+test('WG-B29-03: DB off menimpa global enforce memicu peringatan sekali', () => {
+  process.env.TRISTAN_SEND_SIGNATURE_MODE = 'enforce';
+  const fakeReq = {
+    device: { id: 'dev_warn_only', user_id: 'usr_tanpa', signature_mode: 'off' },
+  };
+  const warnings = [];
+  const original = console.warn;
+  console.warn = (...args) => warnings.push(args.join(' '));
+  let first;
+  let second;
+  try {
+    first = sendSignaturePolicy(fakeReq);
+    second = sendSignaturePolicy(fakeReq);
+  } finally {
+    console.warn = original;
+  }
+  assert.equal(first.mode, 'off');
+  assert.equal(first.source, 'device');
+  assert.equal(second.mode, 'off');
+  assert.equal(
+    warnings.filter((line) => line.includes('menimpa kebijakan')).length,
+    1,
+    'peringatan override DB hanya sekali',
+  );
+  assert.equal(warnings.some((line) => line.includes(DEVICE_TOKEN)), false, 'tidak boleh membocorkan token');
+});
+
 test('flag per perangkat dari kolom DB aditif (enforce/off override global)', async () => {
   // Global off, perangkat enforce → legacy 401.
   db.prepare('UPDATE devices SET signature_mode = ? WHERE id = ?').run('enforce', DEVICE_ID);
@@ -231,6 +282,36 @@ test('flag per business_code dari env, dengan override perangkat lebih tinggi', 
   assert.equal((await exempt.json()).policy_source, 'device');
 });
 
+test('WG-B29-01: token perangkat di /api/internal/send-message tunduk kebijakan strict', async () => {
+  process.env.TRISTAN_SEND_SIGNATURE_MODE = 'enforce';
+  const raw = JSON.stringify({ target: '628123456789', message: 'internal bypass' });
+  const internal = (route, headers = {}) => fetch(`${base}${route}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: DEVICE_TOKEN, ...headers },
+    body: raw,
+  });
+
+  for (const route of ['/api/internal/send-message', '/api/internal/send-message/']) {
+    const denied = await internal(route);
+    assert.equal(denied.status, 401, `tanpa HMAC harus ditolak di ${route}`);
+  }
+
+  const valid = await internal('/api/internal/send-message', signed(raw));
+  assert.equal(valid.status, 200);
+  assert.equal((await valid.json()).status, true);
+
+  // Mode off: legacy token perangkat tetap 200.
+  process.env.TRISTAN_SEND_SIGNATURE_MODE = 'off';
+  const legacy = await internal('/api/internal/send-message');
+  assert.equal(legacy.status, 200);
+  assert.equal((await legacy.json()).status, true);
+
+  // Override per perangkat juga berlaku di rute internal.
+  db.prepare('UPDATE devices SET signature_mode = ? WHERE id = ?').run('enforce', DEVICE_ID);
+  const perDevice = await internal('/api/internal/send-message');
+  assert.equal(perDevice.status, 401);
+});
+
 test('jalur kunci internal tetap wajib HMAC v1 meski global enforce', async () => {
   process.env.TRISTAN_SEND_SIGNATURE_MODE = 'enforce';
   const sendKey = crypto.randomBytes(32).toString('hex');
@@ -239,7 +320,7 @@ test('jalur kunci internal tetap wajib HMAC v1 meski global enforce', async () =
   process.env.TRISTAN_INTERNAL_BUSINESS_USERS = JSON.stringify({ HOSTING: { user_id: USER_ID } });
   process.env.TRISTAN_INTERNAL_KEYS = JSON.stringify({ hosting: hmacKey });
 
-  const raw = JSON.stringify({ business_code: 'HOSTING', target: '62811', message: 'internal' });
+  const raw = JSON.stringify({ business_code: 'HOSTING', target: '628123456789', message: 'internal' });
   const unsigned = await fetch(`${base}/api/internal/send-message`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-tristan-internal-key': sendKey },

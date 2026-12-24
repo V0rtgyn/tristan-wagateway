@@ -21,7 +21,7 @@ import express from 'express';
 import { deviceTokenAuth } from '../auth.js';
 import { idempotencyGuard } from '../idempotency.js';
 import { internalDeliveryGuard } from '../internal-delivery.js';
-import { logSignature, requireInternalSignature } from '../internal-signature.js';
+import { logSignature, requireInternalSignature, requireSendSignature } from '../internal-signature.js';
 import { internalKeyAuth, resolveInternalDevice } from '../internal-key.js';
 import { processDue, scheduleMessages } from '../messaging.js';
 import { resolveRecipients } from '../recipients.js';
@@ -37,12 +37,20 @@ function deviceTokenAuthOptional(req, res, next) {
   return deviceTokenAuth(req, res, next);
 }
 
+// WG-B29-01: cabang token perangkat pada rute internal harus tunduk pada
+// kebijakan strict /send yang sama; jalur X-Tristan-Internal-Key tetap
+// memakai requireInternalSignature (HMAC v1 selalu wajib).
+function requireRouteSignature(req, res, next) {
+  if (req.internalSender) return requireInternalSignature(req, res, next);
+  return requireSendSignature(req, res, next);
+}
+
 router.post(
   '/send-message',
   deviceTokenAuthOptional,
   internalKeyAuth,
   logSignature,
-  requireInternalSignature,
+  requireRouteSignature,
   internalDeliveryGuard,
   idempotencyGuard,
   (req, res) => {

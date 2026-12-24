@@ -30,10 +30,17 @@ const KEY_RE = /^[a-f0-9]{64}$/i;
 const SEND_POLICY_MODES = ['off', 'warn', 'enforce'];
 let cache = { at: null, keys: {} };
 let lastWarning = '';
+const warnedOnce = new Set();
 
 function warn(message) {
   if (lastWarning === message) return;
   lastWarning = message;
+  console.warn(`[internal-signature] ${message}`);
+}
+
+function warnOnce(key, message) {
+  if (warnedOnce.has(key)) return;
+  warnedOnce.add(key);
   console.warn(`[internal-signature] ${message}`);
 }
 
@@ -124,24 +131,33 @@ function parseModeMap(raw, { uppercaseKeys = false } = {}) {
 
 /** Kebijakan global: `TRISTAN_SEND_SIGNATURE_MODE`, lalu alias boolean lama. */
 export function globalSendSignaturePolicy() {
-  const rawMode = String(process.env.TRISTAN_SEND_SIGNATURE_MODE || '').trim();
+  const rawMode = String(process.env.TRISTAN_SEND_SIGNATURE_MODE ?? '').trim();
   const explicit = parseSendMode(rawMode);
-  if (explicit) return { mode: explicit, source: 'global' };
-  if (rawMode) warn(`TRISTAN_SEND_SIGNATURE_MODE "${rawMode.slice(0, 20)}" tidak dikenal; memakai fallback.`);
-  const legacy = parseSendMode(process.env.TRISTAN_REQUIRE_SEND_SIGNATURE);
+  const rawLegacy = String(process.env.TRISTAN_REQUIRE_SEND_SIGNATURE ?? '').trim();
+  const legacy = parseSendMode(rawLegacy);
+  if (explicit) {
+    // MODE eksplisit menang; peringatkan bila alias lama bertentangan agar
+    // operator tidak mengira REQUIRE=1 mengaktifkan enforce saat MODE=off.
+    if (legacy && legacy !== explicit) {
+      warnOnce(
+        `mode-conflict:${explicit}:${legacy}`,
+        `TRISTAN_REQUIRE_SEND_SIGNATURE=${rawLegacy} bertentangan dengan TRISTAN_SEND_SIGNATURE_MODE=${rawMode}; memakai MODE=${explicit}.`,
+      );
+    }
+    return { mode: explicit, source: 'global' };
+  }
+  if (rawMode) warnOnce(`mode-invalid:${rawMode.slice(0, 20)}`, `TRISTAN_SEND_SIGNATURE_MODE "${rawMode.slice(0, 20)}" tidak dikenal; memakai fallback.`);
   if (legacy) return { mode: legacy, source: 'legacy_flag' };
   return { mode: 'off', source: 'default' };
 }
 
 /**
- * Kebijakan efektif untuk permintaan token perangkat.
- * Urutan: perangkat (DB) → perangkat (env) → business_code (env) → global.
+ * Kebijakan dari env tanpa melihat kolom DB perangkat:
+ * perangkat (env) → business_code (env) → global/alias.
  */
-export function sendSignaturePolicy(req = {}) {
+function envScopedSignaturePolicy(req = {}) {
   const device = req.device;
   if (device) {
-    const deviceMode = parseSendMode(device.signature_mode);
-    if (deviceMode) return { mode: deviceMode, source: 'device' };
     const deviceId = String(device.id || '').trim();
     if (deviceId) {
       const deviceMap = parseModeMap(process.env.TRISTAN_SEND_SIGNATURE_DEVICE_MODES);
@@ -159,6 +175,29 @@ export function sendSignaturePolicy(req = {}) {
     }
   }
   return globalSendSignaturePolicy();
+}
+
+/**
+ * Kebijakan efektif untuk permintaan token perangkat.
+ * Urutan: perangkat (DB) → perangkat (env) → business_code (env) → global.
+ */
+export function sendSignaturePolicy(req = {}) {
+  const device = req.device;
+  const deviceMode = device ? parseSendMode(device.signature_mode) : null;
+  if (deviceMode) {
+    // WG-B29-03: override DB yang melonggarkan enforce harus terlihat di log.
+    if (deviceMode === 'off') {
+      const higher = envScopedSignaturePolicy(req);
+      if (higher.mode === 'enforce') {
+        warnOnce(
+          `device-db-off:${String(device.id || '-')}`,
+          `devices.signature_mode="off" menimpa kebijakan ${higher.source}=enforce; perangkat tersebut tetap legacy.`,
+        );
+      }
+    }
+    return { mode: deviceMode, source: 'device' };
+  }
+  return envScopedSignaturePolicy(req);
 }
 
 /** Ambil `kid` dari header terpisah atau parameter `kid=` di header signature. */
